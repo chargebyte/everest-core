@@ -120,9 +120,7 @@ SCENARIO("ISO15118-2 EV welding failure reports the configured cycle bound") {
     REQUIRE(request.has_value());
     REQUIRE(request->charging_session == dt::ChargingSession::Terminate);
 
-    message_2::SessionStopResponse stop_response;
-    stop_response.header = d2_header();
-    stop_response.response_code = dt::ResponseCode::OK;
+    const message_2::SessionStopResponse stop_response{d2_header(), dt::ResponseCode::OK};
     primed.handle_response(stop_response);
     primed.feed(ev::d2::Event::V2GTP_MESSAGE);
     REQUIRE(primed.ctx.is_session_stopped());
