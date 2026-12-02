@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
 #include "evse_managerImpl.hpp"
+#include "../DcCompatibilityCheck.hpp"
 #include <utils/date.hpp>
 
 #include <date/date.h>
@@ -16,6 +17,16 @@
 namespace module {
 
 namespace evse {
+
+types::iso15118::DcCompatibilityCheckResult
+evse_managerImpl::handle_check_dc_compatibility(types::iso15118::DcCompatibilityCheckRequest& request) {
+    const auto result = dc_compatibility::check(request);
+    if (not result.compatible) {
+        EVLOG_warning << "DC compatibility check rejected EV charge parameters. Request: " << request
+                      << "; adjusted EVSE limits: " << result.adjusted_evse_limits;
+    }
+    return result;
+}
 
 bool str_to_bool(const std::string& data) {
     if (data == "true") {
@@ -569,6 +580,9 @@ types::evse_manager::SetDerAvailableResult evse_managerImpl::handle_set_der_avai
         mod->recompute_and_publish_supported_ac_energy_transfers();
     }
     return types::evse_manager::SetDerAvailableResult::Accepted;
+}
+
+void evse_managerImpl::shutdown() {
 }
 
 } // namespace evse

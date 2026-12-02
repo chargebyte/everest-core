@@ -37,6 +37,12 @@ constexpr uint8_t TIMEOUT_TYPE_SIZE = 8;
 static_assert(TIMEOUT_TYPE_SIZE == to_underlying_value(TimeoutType::WELDING_VOLTAGE) + 1,
               "TIMEOUT_TYPE_SIZE should be in sync with the TimeoutType enum definition");
 
+// ISO 15118-20:2022, 8.5, Table 215 [V2G20-435]: the complete CPD response has a 1.5 s
+// performance budget. Keep 100 ms for response encoding and sending, as for the contactor and
+// welding waits below. This reserve is an implementation budget, not a normative RPC timeout.
+constexpr auto CPD_RESPONSE_PERFORMANCE_TIME_MS = 1500;
+constexpr auto CPD_RESPONSE_SEND_BUDGET_MS = 100;
+
 constexpr auto TIMEOUT_ONGOING = 1000 * 55;
 constexpr auto TIMEOUT_SEQUENCE = 1000 * 60;
 // EvseV2G handle_stop_charging grants the same 10 s graceful-shutdown window.

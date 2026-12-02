@@ -12,6 +12,7 @@
 #include <iso15118/d20/limits.hpp>
 #include <iso15118/d20/session.hpp>
 #include <iso15118/io/stream_view.hpp>
+#include <iso15118/io/time.hpp>
 #include <iso15118/message/ac_charge_loop.hpp>
 #include <iso15118/message/ac_charge_parameter_discovery.hpp>
 #include <iso15118/message/ac_der_iec_charge_loop.hpp>
@@ -63,6 +64,11 @@ struct DcMaximumLimits {
     // Optional, unlike voltage and current: an EV that omits EVMaximumPowerLimit leaves this unset
     // rather than having a voltage * current product invented for it.
     std::optional<float> power{std::nullopt};
+};
+
+struct DcCompatibilityResult {
+    bool compatible{false};
+    d20::DcTransferLimits adjusted_evse_limits;
 };
 
 // ISO 15118-20 has no counterpart -- it reports the state of charge in DisplayParameters.
@@ -166,6 +172,11 @@ struct Callbacks {
     std::function<void(float)> dc_pre_charge_target_voltage;
     std::function<void(const DcChargeLoopReq&)> dc_charge_loop_req;
     std::function<void(const DcMaximumLimits&)> dc_max_limits;
+    std::function<void(const d20::DcTransferLimits&)> dc_evse_adjusted_limits;
+    std::function<DcCompatibilityResult(
+        dt::ServiceCategory, const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode>&,
+        const d20::DcTransferLimits&, TimePoint)>
+        dc_compatibility_check;
 
     // Emitted on change only, since the EV repeats it in every DC request.
     std::function<void(const DcEvStatus&)> dc_ev_status;
@@ -215,6 +226,11 @@ public:
     void dc_pre_charge_target_voltage(float) const;
     void dc_charge_loop_req(const feedback::DcChargeLoopReq&) const;
     void dc_max_limits(const feedback::DcMaximumLimits&) const;
+    void dc_evse_adjusted_limits(const d20::DcTransferLimits&) const;
+    feedback::DcCompatibilityResult
+    dc_compatibility_check(dt::ServiceCategory,
+                           const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode>&,
+                           const d20::DcTransferLimits&, TimePoint deadline) const;
     void dc_ev_status(const feedback::DcEvStatus&) const;
     void ev_charge_parameters(const feedback::EvChargeParameters&) const;
     void dc_ev_charge_progress(const feedback::DcEvChargeProgress&) const;

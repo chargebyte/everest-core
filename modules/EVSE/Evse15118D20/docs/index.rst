@@ -426,6 +426,32 @@ service while leaving the directive path inert.
 SECC state machine
 ==================
 
+DC compatibility check
+----------------------
+
+Before answering an ISO 15118-20 ``DC_ChargeParameterDiscoveryReq``, the module
+calls ``check_dc_compatibility`` on its ``evse_manager`` connection and uses
+its return value. The connection must point to EvseManager's ``evse`` implementation
+when ISO 15118-20 DC is used; AC-only configurations may omit it. The command
+uses an absolute deadline derived from request reception: ISO 15118-20:2022,
+8.5, Table 215 gives ``ChargeParameterDiscoveryRes`` a 1500 ms SECC performance
+budget. The implementation reserves 100 ms for response encoding and sending,
+following the existing contactor and welding-response waits. This reserve is an
+implementation choice, not a timeout prescribed for internal commands. Decoding,
+callback processing and command preparation consume the same budget; the
+framework waits only until the remaining deadline. Blocking MQTT operations and
+OS scheduling are not preempted, so this alone does not guarantee response timing
+under all operating conditions. Waiting and correlation use the framework.
+A missing connection, failed command or negative result produces
+``FAILED_WrongChargeParameter`` and ends the session. Error logs distinguish a
+missing connection, a command timeout and other command or result-conversion
+failures. EvseManager logs rejected parameters at warning level, including the
+request and adjusted EVSE limits. These diagnostics are available in the logs;
+the protocol response does not distinguish the causes.
+On success, the response uses the adjusted EVSE limits and publishes them as
+``dc_evse_compatibility_adjusted_limits``. Those limits bound subsequent DC
+limit updates for the remainder of the session.
+
 The ISO 15118-20 state machine of the underlying library, with the four AC DER
 states in place. Two things to take from it: the four AC DER states sit alongside
 the plain AC and DC ones rather than inside them, and ``AC_DER_SAE`` charge

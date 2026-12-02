@@ -416,6 +416,53 @@ types:
         type: number
         minimum: -2
         maximum: 1500
+  DcChargeParameterLimits:
+    description: Complete DC charge-parameter limits used for a synchronous compatibility check
+    type: object
+    additionalProperties: false
+    required:
+      - max_charge_power
+      - min_charge_power
+      - max_charge_current
+      - min_charge_current
+      - max_voltage
+      - min_voltage
+    properties:
+      max_charge_power: {type: number}
+      min_charge_power: {type: number}
+      max_charge_current: {type: number}
+      min_charge_current: {type: number}
+      max_voltage: {type: number}
+      min_voltage: {type: number}
+      max_discharge_power: {type: number}
+      min_discharge_power: {type: number}
+      max_discharge_current: {type: number}
+      min_discharge_current: {type: number}
+  DcCompatibilityCheckRequest:
+    description: Synchronous DC compatibility-check input from the HLC stack
+    type: object
+    additionalProperties: false
+    required: [energy_transfer_mode, ev_limits, evse_limits]
+    properties:
+      energy_transfer_mode:
+        type: string
+        $ref: /iso15118#/EnergyTransferMode
+      ev_limits:
+        type: object
+        $ref: /iso15118#/DcChargeParameterLimits
+      evse_limits:
+        type: object
+        $ref: /iso15118#/DcChargeParameterLimits
+  DcCompatibilityCheckResult:
+    description: Compatibility result returned by EvseManager before the HLC response is generated
+    type: object
+    additionalProperties: false
+    required: [compatible, adjusted_evse_limits]
+    properties:
+      compatible: {type: boolean}
+      adjusted_evse_limits:
+        type: object
+        $ref: /iso15118#/DcChargeParameterLimits
   DcEvRemainingTime:
     description: Estimated or calculated time until bulk and full charge is complete
     type: object

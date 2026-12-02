@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
 #include "ISO15118_chargerImpl.hpp"
+
+#include <cmath>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
@@ -11,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <exception>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -18,6 +21,7 @@
 #include <vector>
 
 #include <utils/date.hpp>
+#include <utils/exceptions.hpp>
 
 #include <everest/conversions/iso15118/v2g_message_id.hpp>
 #include <everest/util/misc/container.hpp>
@@ -42,6 +46,81 @@ namespace {
 // Mirrors the manifest bounds of ac_close_contactor_timeout_ms, for config sources that bypass validation.
 constexpr int MIN_AC_CLOSE_CONTACTOR_TIMEOUT_MS = 100;
 constexpr int MAX_AC_CLOSE_CONTACTOR_TIMEOUT_MS = 10000;
+
+types::iso15118::DcEvseMaximumLimits to_adjusted_evse_maximum_limits(const iso15118::d20::DcTransferLimits& limits) {
+    types::iso15118::DcEvseMaximumLimits out;
+    out.evse_maximum_current_limit = dt::from_RationalNumber(limits.charge_limits.current.max);
+    out.evse_maximum_power_limit = dt::from_RationalNumber(limits.charge_limits.power.max);
+    out.evse_maximum_voltage_limit = dt::from_RationalNumber(limits.voltage.max);
+
+    if (limits.discharge_limits.has_value()) {
+        const auto& discharge_limits = limits.discharge_limits.value();
+        out.evse_maximum_discharge_current_limit = std::fabs(dt::from_RationalNumber(discharge_limits.current.max));
+        out.evse_maximum_discharge_power_limit = std::fabs(dt::from_RationalNumber(discharge_limits.power.max));
+    }
+
+    return out;
+}
+
+types::iso15118::DcChargeParameterLimits to_everest_limits(const iso15118::d20::DcTransferLimits& in) {
+    types::iso15118::DcChargeParameterLimits out;
+    out.max_charge_power = dt::from_RationalNumber(in.charge_limits.power.max);
+    out.min_charge_power = dt::from_RationalNumber(in.charge_limits.power.min);
+    out.max_charge_current = dt::from_RationalNumber(in.charge_limits.current.max);
+    out.min_charge_current = dt::from_RationalNumber(in.charge_limits.current.min);
+    out.max_voltage = dt::from_RationalNumber(in.voltage.max);
+    out.min_voltage = dt::from_RationalNumber(in.voltage.min);
+    if (in.discharge_limits) {
+        out.max_discharge_power = dt::from_RationalNumber(in.discharge_limits->power.max);
+        out.min_discharge_power = dt::from_RationalNumber(in.discharge_limits->power.min);
+        out.max_discharge_current = dt::from_RationalNumber(in.discharge_limits->current.max);
+        out.min_discharge_current = dt::from_RationalNumber(in.discharge_limits->current.min);
+    }
+    return out;
+}
+
+template <typename T> types::iso15118::DcChargeParameterLimits to_everest_limits(const T& in) {
+    types::iso15118::DcChargeParameterLimits out;
+    out.max_charge_power = dt::from_RationalNumber(in.max_charge_power);
+    out.min_charge_power = dt::from_RationalNumber(in.min_charge_power);
+    out.max_charge_current = dt::from_RationalNumber(in.max_charge_current);
+    out.min_charge_current = dt::from_RationalNumber(in.min_charge_current);
+    out.max_voltage = dt::from_RationalNumber(in.max_voltage);
+    out.min_voltage = dt::from_RationalNumber(in.min_voltage);
+    if constexpr (std::is_same_v<T, dt::BPT_DC_CPDReqEnergyTransferMode>) {
+        out.max_discharge_power = dt::from_RationalNumber(in.max_discharge_power);
+        out.min_discharge_power = dt::from_RationalNumber(in.min_discharge_power);
+        out.max_discharge_current = dt::from_RationalNumber(in.max_discharge_current);
+        out.min_discharge_current = dt::from_RationalNumber(in.min_discharge_current);
+    }
+    return out;
+}
+
+iso15118::d20::DcTransferLimits from_everest_limits(const types::iso15118::DcChargeParameterLimits& in,
+                                                    iso15118::d20::DcTransferLimits out) {
+    out.charge_limits.power = {dt::from_float(in.max_charge_power), dt::from_float(in.min_charge_power)};
+    out.charge_limits.current = {dt::from_float(in.max_charge_current), dt::from_float(in.min_charge_current)};
+    out.voltage = {dt::from_float(in.max_voltage), dt::from_float(in.min_voltage)};
+    if (in.max_discharge_power and in.min_discharge_power and in.max_discharge_current and in.min_discharge_current) {
+        auto& discharge = out.discharge_limits.emplace();
+        discharge.power = {dt::from_float(*in.max_discharge_power), dt::from_float(*in.min_discharge_power)};
+        discharge.current = {dt::from_float(*in.max_discharge_current), dt::from_float(*in.min_discharge_current)};
+    }
+    return out;
+}
+
+types::iso15118::EnergyTransferMode to_everest_mode(const dt::ServiceCategory service) {
+    switch (service) {
+    case dt::ServiceCategory::MCS:
+        return types::iso15118::EnergyTransferMode::MCS;
+    case dt::ServiceCategory::MCS_BPT:
+        return types::iso15118::EnergyTransferMode::MCS_BPT;
+    case dt::ServiceCategory::DC_BPT:
+        return types::iso15118::EnergyTransferMode::DC_BPT;
+    default:
+        return types::iso15118::EnergyTransferMode::DC;
+    }
+}
 
 iso15118::config::TlsNegotiationStrategy convert_tls_negotiation_strategy(const std::string& strategy) {
     using Strategy = iso15118::config::TlsNegotiationStrategy;
@@ -1178,6 +1257,42 @@ iso15118::session::feedback::Callbacks ISO15118_chargerImpl::create_callbacks() 
 
     callbacks.dc_max_limits = [this](const feedback::DcMaximumLimits& max_limits) {
         publish_dc_ev_maximum_limits({max_limits.current, max_limits.power, max_limits.voltage});
+    };
+
+    callbacks.dc_evse_adjusted_limits = [this](const iso15118::d20::DcTransferLimits& adjusted_limits) {
+        publish_dc_evse_compatibility_adjusted_limits(to_adjusted_evse_maximum_limits(adjusted_limits));
+    };
+
+    callbacks.dc_compatibility_check =
+        [this](const dt::ServiceCategory service,
+               const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode>& ev_limits,
+               const iso15118::d20::DcTransferLimits& evse_limits,
+               iso15118::TimePoint deadline) -> feedback::DcCompatibilityResult {
+        if (mod->r_evse_manager.empty()) {
+            EVLOG_error << "DC compatibility check unavailable: missing evse_manager connection; "
+                           "ending session with FAILED_WrongChargeParameter";
+            return feedback::DcCompatibilityResult{false, evse_limits};
+        }
+
+        types::iso15118::DcCompatibilityCheckRequest request;
+        request.energy_transfer_mode = to_everest_mode(service);
+        request.ev_limits = std::visit([](const auto& limits) { return to_everest_limits(limits); }, ev_limits);
+        request.evse_limits = to_everest_limits(evse_limits);
+        try {
+            const auto result = mod->r_evse_manager[0]->call_check_dc_compatibility(request, deadline);
+            return feedback::DcCompatibilityResult{result.compatible,
+                                                   from_everest_limits(result.adjusted_evse_limits, evse_limits)};
+        } catch (const Everest::CmdTimeout& error) {
+            EVLOG_error << "DC compatibility check response-processing deadline expired; "
+                           "ending session with FAILED_WrongChargeParameter: "
+                        << error.what();
+            return feedback::DcCompatibilityResult{false, evse_limits};
+        } catch (const std::exception& error) {
+            EVLOG_error << "DC compatibility check command or result conversion failed; "
+                           "ending session with FAILED_WrongChargeParameter: "
+                        << error.what();
+            return feedback::DcCompatibilityResult{false, evse_limits};
+        }
     };
 
     callbacks.ac_limits = [this](const feedback::AcLimits& limits) {

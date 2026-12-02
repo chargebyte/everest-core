@@ -17,6 +17,7 @@ target_include_directories(${TEST_TARGET_NAME} PRIVATE
 target_sources(${TEST_TARGET_NAME} PRIVATE
     BspCapabilitiesStoreTest.cpp
     CpStateFrameEmitterTest.cpp
+    DcCompatibilityCheckTest.cpp
     EnergyTransferModesTest.cpp
     EventQueueTest.cpp
     ErrorHandlingTest.cpp
@@ -32,6 +33,7 @@ target_sources(${TEST_TARGET_NAME} PRIVATE
     VoltagePlausibilityMonitorTest.cpp
     WeldingDetectionVoltageTest.cpp
     ../CpStateFrameEmitter.cpp
+    ../DcCompatibilityCheck.cpp
     ../ErrorHandling.cpp
     ../IECStateMachine.cpp
     ../SessionLog.cpp

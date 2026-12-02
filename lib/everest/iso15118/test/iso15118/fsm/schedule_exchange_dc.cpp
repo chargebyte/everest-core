@@ -86,9 +86,20 @@ SCENARIO("ISO15118-20 DC schedule exchange offers the maximum of the charge para
 
     std::optional<d20::PauseContext> pause_ctx{std::nullopt};
     session::feedback::Callbacks callbacks{};
+    const auto request_received_at = offset_time_point_by_ms(get_current_time_point(), -500);
+    callbacks.dc_compatibility_check =
+        [request_received_at](dt::ServiceCategory,
+                              const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode>&,
+                              const d20::DcTransferLimits& evse_limits,
+                              TimePoint deadline) -> session::feedback::DcCompatibilityResult {
+        REQUIRE(deadline == offset_time_point_by_ms(request_received_at, d20::CPD_RESPONSE_PERFORMANCE_TIME_MS -
+                                                                             d20::CPD_RESPONSE_SEND_BUDGET_MS));
+        return session::feedback::DcCompatibilityResult{true, evse_limits};
+    };
 
     auto state_helper = FsmStateHelper(session::SessionConfig(evse_setup), pause_ctx, callbacks);
     auto& ctx = state_helper.get_context();
+    ctx.request_received_at = request_received_at;
 
     GIVEN("the EVSE limits change between ChargeParameterDiscovery and ScheduleExchange") {
         ctx.session = d20::Session(d20::SelectedServiceParameters(

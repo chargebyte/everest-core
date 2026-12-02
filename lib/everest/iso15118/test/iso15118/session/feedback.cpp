@@ -2,7 +2,9 @@
 // Copyright Pionix GmbH and Contributors to EVerest
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include <iso15118/d20/timeout.hpp>
 #include <iso15118/session/feedback.hpp>
 
 using namespace iso15118::session;
@@ -352,5 +354,62 @@ SCENARIO("Feedback Tests") {
             REQUIRE(feedback_results.selected_vas.at(1).service_id == expected.at(1).service_id);
             REQUIRE(feedback_results.selected_vas.at(1).parameter_set_id == expected.at(1).parameter_set_id);
         }
+    }
+}
+
+SCENARIO("DC compatibility feedback returns a decision and EVSE limits") {
+    iso15118::d20::DcTransferLimits evse_limits{};
+    evse_limits.charge_limits.power.max = {50, 3};
+    const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode> ev_limits{
+        dt::DC_CPDReqEnergyTransferMode{}};
+    feedback::Callbacks callbacks;
+    const auto deadline = iso15118::offset_time_point_by_ms(iso15118::get_current_time_point(),
+                                                            iso15118::d20::CPD_RESPONSE_PERFORMANCE_TIME_MS -
+                                                                iso15118::d20::CPD_RESPONSE_SEND_BUDGET_MS);
+
+    SECTION("A missing callback rejects the request with the original EVSE limits") {
+        const auto result =
+            Feedback(callbacks).dc_compatibility_check(dt::ServiceCategory::DC, ev_limits, evse_limits, deadline);
+
+        REQUIRE_FALSE(result.compatible);
+        REQUIRE(dt::from_RationalNumber(result.adjusted_evse_limits.charge_limits.power.max) == 50000);
+    }
+
+    SECTION("An expired deadline rejects the request without invoking the callback") {
+        bool called = false;
+        callbacks.dc_compatibility_check =
+            [&called](dt::ServiceCategory,
+                      const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode>&,
+                      const iso15118::d20::DcTransferLimits& limits, iso15118::TimePoint) {
+                called = true;
+                return feedback::DcCompatibilityResult{true, limits};
+            };
+        const auto result = Feedback(callbacks).dc_compatibility_check(dt::ServiceCategory::DC, ev_limits, evse_limits,
+                                                                       iso15118::get_current_time_point());
+
+        REQUIRE_FALSE(called);
+        REQUIRE_FALSE(result.compatible);
+        REQUIRE(dt::from_RationalNumber(result.adjusted_evse_limits.charge_limits.power.max) == 50000);
+    }
+
+    SECTION("The callback decision and adjusted limits are preserved") {
+        const bool compatible = GENERATE(true, false);
+        callbacks.dc_compatibility_check =
+            [compatible,
+             deadline](dt::ServiceCategory service,
+                       const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode>&,
+                       const iso15118::d20::DcTransferLimits& limits, iso15118::TimePoint received_deadline) {
+                REQUIRE(received_deadline == deadline);
+                REQUIRE(service == dt::ServiceCategory::DC);
+                REQUIRE(dt::from_RationalNumber(limits.charge_limits.power.max) == 50000);
+                auto adjusted_limits = limits;
+                adjusted_limits.charge_limits.power.max = {30, 3};
+                return feedback::DcCompatibilityResult{compatible, adjusted_limits};
+            };
+        const auto result =
+            Feedback(callbacks).dc_compatibility_check(dt::ServiceCategory::DC, ev_limits, evse_limits, deadline);
+
+        REQUIRE(result.compatible == compatible);
+        REQUIRE(dt::from_RationalNumber(result.adjusted_evse_limits.charge_limits.power.max) == 30000);
     }
 }

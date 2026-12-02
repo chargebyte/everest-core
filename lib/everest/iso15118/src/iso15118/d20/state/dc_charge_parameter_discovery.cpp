@@ -128,9 +128,34 @@ Result DC_ChargeParameterDiscovery::feed(Event ev) {
             m_ctx.session_ev_info.ev_transfer_limits.emplace<BPT_DC_ModeReq>(*mode);
         }
 
-        const auto& limits = m_ctx.session_config.powersupply_limits;
-        const auto res = handle_request(*req, m_ctx.session, limits);
+        auto res = handle_request(*req, m_ctx.session, m_ctx.session_config.powersupply_limits);
+        if (res.response_code != dt::ResponseCode::OK) {
+            m_ctx.respond(res);
+            m_ctx.session_stopped = true;
+            return {};
+        }
 
+        // The negotiated limits remain authoritative for the rest of the session.
+        const auto selected_energy_service = m_ctx.session.get_selected_services().selected_energy_service;
+        // Start at request reception, before decoding; local processing must not restart the RPC budget.
+        const auto deadline = offset_time_point_by_ms(m_ctx.request_received_at,
+                                                      CPD_RESPONSE_PERFORMANCE_TIME_MS - CPD_RESPONSE_SEND_BUDGET_MS);
+        auto compatibility = m_ctx.feedback.dc_compatibility_check(selected_energy_service, req->transfer_mode,
+                                                                   m_ctx.session_config.powersupply_limits, deadline);
+        if (get_current_time_point() >= deadline) {
+            logf_error("DC compatibility check exceeded the response processing budget");
+            compatibility = {false, m_ctx.session_config.powersupply_limits};
+        }
+        const auto& checked_limits = compatibility.adjusted_evse_limits;
+        if (not compatibility.compatible) {
+            res = handle_request(*req, m_ctx.session, checked_limits);
+            res.response_code = dt::ResponseCode::FAILED_WrongChargeParameter;
+            m_ctx.respond(res);
+            m_ctx.feedback.dc_max_limits(dc_max_limits);
+            m_ctx.session_stopped = true;
+            return {};
+        }
+        res = handle_request(*req, m_ctx.session, checked_limits);
         m_ctx.respond(res);
 
         m_ctx.feedback.dc_max_limits(dc_max_limits);
@@ -139,7 +164,14 @@ Result DC_ChargeParameterDiscovery::feed(Event ev) {
             m_ctx.session_stopped = true;
             return {};
         }
-        m_ctx.session.cpd_max_charge_power = MaxChargePower{limits.charge_limits.power.max, std::nullopt, std::nullopt};
+        m_ctx.session.cpd_max_charge_power =
+            MaxChargePower{checked_limits.charge_limits.power.max, std::nullopt, std::nullopt};
+
+        // Publish and persist adjusted limits only after they were accepted successfully.
+        m_ctx.feedback.dc_evse_adjusted_limits(checked_limits);
+        m_ctx.session_config.dc_limits = checked_limits;
+        m_ctx.dc_limits_locked_after_charge_param = true;
+        m_ctx.dc_limits_after_charge_param_bounds = checked_limits;
 
         return m_ctx.create_state<ScheduleExchange>();
     } else if (const auto req = variant->get_if<message_20::SessionStopRequest>()) {

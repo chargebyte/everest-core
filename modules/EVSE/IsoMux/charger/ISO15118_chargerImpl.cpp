@@ -400,6 +400,17 @@ void ISO15118_chargerImpl::init() {
         }
     });
 
+    mod->r_iso2->subscribe_dc_evse_compatibility_adjusted_limits([this](const auto o) {
+        if (not mod->selected_iso20()) {
+            publish_dc_evse_compatibility_adjusted_limits(o);
+        }
+    });
+    mod->r_iso20->subscribe_dc_evse_compatibility_adjusted_limits([this](const auto o) {
+        if (mod->selected_iso20()) {
+            publish_dc_evse_compatibility_adjusted_limits(o);
+        }
+    });
+
     mod->r_iso2->subscribe_dc_ev_remaining_time([this](const auto o) {
         if (not mod->selected_iso20()) {
             publish_dc_ev_remaining_time(o);
@@ -831,6 +842,9 @@ void ISO15118_chargerImpl::handle_reset_error() {
     } else {
         mod->r_iso2->call_reset_error();
     }
+}
+
+void ISO15118_chargerImpl::shutdown() {
 }
 
 } // namespace charger

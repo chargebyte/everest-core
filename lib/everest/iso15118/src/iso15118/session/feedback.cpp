@@ -25,6 +25,25 @@ void Feedback::dc_max_limits(const feedback::DcMaximumLimits& max_limits) const 
     call_if_available(callbacks.dc_max_limits, max_limits);
 }
 
+void Feedback::dc_evse_adjusted_limits(const d20::DcTransferLimits& adjusted_limits) const {
+    call_if_available(callbacks.dc_evse_adjusted_limits, adjusted_limits);
+}
+
+feedback::DcCompatibilityResult Feedback::dc_compatibility_check(
+    const dt::ServiceCategory service,
+    const std::variant<dt::DC_CPDReqEnergyTransferMode, dt::BPT_DC_CPDReqEnergyTransferMode>& ev_limits,
+    const d20::DcTransferLimits& evse_limits, TimePoint deadline) const {
+    if (get_current_time_point() >= deadline) {
+        logf_error("DC compatibility check skipped: response processing deadline expired");
+        return {false, evse_limits};
+    }
+    if (callbacks.dc_compatibility_check) {
+        return callbacks.dc_compatibility_check(service, ev_limits, evse_limits, deadline);
+    }
+    logf_error("DC compatibility check callback is missing");
+    return {false, evse_limits};
+}
+
 void Feedback::dc_ev_status(const feedback::DcEvStatus& ev_status) const {
     call_if_available(callbacks.dc_ev_status, ev_status);
 }

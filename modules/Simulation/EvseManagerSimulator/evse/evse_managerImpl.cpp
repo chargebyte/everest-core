@@ -6,6 +6,11 @@
 namespace module {
 namespace evse {
 
+types::iso15118::DcCompatibilityCheckResult
+evse_managerImpl::handle_check_dc_compatibility(types::iso15118::DcCompatibilityCheckRequest& request) {
+    return {false, request.evse_limits};
+}
+
 void evse_managerImpl::init() {
 }
 
@@ -101,6 +106,9 @@ evse_managerImpl::handle_update_allowed_energy_transfer_modes(
 types::evse_manager::SetDerAvailableResult evse_managerImpl::handle_set_der_available(bool& available) {
     // your code for cmd set_der_available goes here
     return types::evse_manager::SetDerAvailableResult::Accepted;
+}
+
+void evse_managerImpl::shutdown() {
 }
 
 } // namespace evse

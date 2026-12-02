@@ -204,6 +204,14 @@ These minimum currents are merged into the DC limits advertised to the EV over
 ISO 15118 (ChargeParameterDiscovery and mid-session limit updates). They do not
 affect cable check or precharge.
 
+For ISO 15118-20 DC, EvseManager evaluates each
+``check_dc_compatibility`` command on its existing ``evse_manager`` interface.
+It validates the EV charge-parameter pairs and applies the IEC 61851-23-3
+compatibility limits for MCS and MCS BPT. The command directly returns the
+compatibility decision and adjusted limits. The maximum power selected by the HLC is
+also applied as a local energy-management limit until current demand finishes or
+the EVSE returns to idle.
+
 During current demand, an EV target current below the minimum current offered
 to the EV in ChargeParameterDiscovery (the nominal power supply minimum if
 reported, else the power supply minimum, raised to the power meter minimum) is

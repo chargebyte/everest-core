@@ -2,6 +2,17 @@ description: >-
   This interface defines the evse manager. An evse manager represents the
   charging kernel of one physical connector.
 cmds:
+  check_dc_compatibility:
+    description: Evaluate DC charge parameters and return compatible EVSE limits
+    arguments:
+      request:
+        description: Energy transfer mode and EV and EVSE charge-parameter limits
+        type: object
+        $ref: /iso15118#/DcCompatibilityCheckRequest
+    result:
+      description: Compatibility decision and adjusted EVSE limits
+      type: object
+      $ref: /iso15118#/DcCompatibilityCheckResult
   get_evse:
     description: >-
       Call to get information about the EVSE: its id according to the 3-tier model of OCPP,

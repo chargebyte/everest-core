@@ -192,6 +192,9 @@ public:
     // Survives the state change from DC_ChargeLoop into DC_WeldingDetection, whose first response would
     // otherwise report 0 V until the next update.
     std::optional<PresentVoltageCurrent> cache_present_values;
+    TimePoint request_received_at{get_current_time_point()};
+    bool dc_limits_locked_after_charge_param{false};
+    std::optional<DcTransferLimits> dc_limits_after_charge_param_bounds;
 
 private:
     const std::optional<ControlEvent>& current_control_event;

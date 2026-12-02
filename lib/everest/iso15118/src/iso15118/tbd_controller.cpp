@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fcntl.h>
+#include <stdexcept>
 #include <unistd.h>
 #include <variant>
 
@@ -20,6 +21,14 @@ namespace iso15118 {
 static constexpr auto POLL_MANAGER_TIMEOUT_MS = 50;
 
 namespace {
+bool supports_dc(const std::vector<message_20::datatypes::ServiceCategory>& services) {
+    using ServiceCategory = message_20::datatypes::ServiceCategory;
+    return std::any_of(services.begin(), services.end(), [](const ServiceCategory service) {
+        return service == ServiceCategory::DC or service == ServiceCategory::DC_BPT or
+               service == ServiceCategory::MCS or service == ServiceCategory::MCS_BPT;
+    });
+}
+
 bool fd_is_open(int fd) {
     return fd >= 0 and fcntl(fd, F_GETFD) != -1;
 }
@@ -49,6 +58,11 @@ TbdController::TbdController(TbdConfig config_, session::feedback::Callbacks cal
     evse_setup(std::move(setup_)),
     connection_factory(std::move(connection_factory_)),
     m_ssl_config(config.ssl) {
+    // ISO 15118-20 requires the EV/EVSE DC limits to be checked for compatibility before charging.
+    auto setup = evse_setup.handle();
+    if (supports_dc(setup->supported_energy_services) and not callbacks.dc_compatibility_check) {
+        throw std::invalid_argument("dc_compatibility_check callback is required when ISO 15118-20 DC is enabled");
+    }
 }
 
 TbdController::~TbdController() {
@@ -449,6 +463,10 @@ void TbdController::update_receipt_required(bool receipt_required) {
 }
 
 void TbdController::update_energy_modes(const std::vector<message_20::datatypes::ServiceCategory>& modes) {
+    // Energy services can enable DC after construction, so the required compatibility check is enforced here too.
+    if (supports_dc(modes) and not callbacks.dc_compatibility_check) {
+        throw std::invalid_argument("dc_compatibility_check callback is required when ISO 15118-20 DC is enabled");
+    }
     {
         auto s = evse_setup.handle();
         s->supported_energy_services = modes;

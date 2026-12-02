@@ -32,6 +32,20 @@ The following table shows the current support for the listed EVSE ISO15118-20 fe
 | Internet Service                   |                    |
 | Parking Status Service             |                    |
 
+DC compatibility callback
+-------------------------
+
+When ISO 15118-20 DC or MCS is enabled, `session::feedback::Callbacks::dc_compatibility_check`
+is required. It returns `DcCompatibilityResult` directly. Set `compatible` to `false`
+when the parameters are incompatible or the check cannot be completed. On a check
+failure, retain the supplied EVSE limits in `adjusted_evse_limits` and log the cause.
+A negative result ends the session with `FAILED_WrongChargeParameter`.
+The callback also receives an absolute steady-clock deadline derived from request
+reception. ISO 15118-20:2022, 8.5, Table 215 allows 1500 ms for the CPD response;
+100 ms is reserved for encoding and sending, following the existing response-wait
+budgets. The reserve is an implementation choice, not a normative internal timeout.
+Callers must propagate the deadline rather than start another fixed wait.
+
 Response timing
 ---------------
 

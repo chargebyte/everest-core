@@ -118,6 +118,9 @@ active_modules:
     connections: {}
     module: Evse15118D20
     connections:
+      evse_manager:
+        - module_id: connector_1
+          implementation_id: evse
       security:
         - module_id: evse_security
           implementation_id: main

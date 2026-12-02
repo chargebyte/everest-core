@@ -22,3 +22,10 @@
 .. *******************************************
 
 EvseManager Simulator
+=====================
+
+DC compatibility
+----------------
+
+The AC simulator rejects ``check_dc_compatibility`` requests. Use EvseManager
+for ISO 15118-20 DC compatibility checks.

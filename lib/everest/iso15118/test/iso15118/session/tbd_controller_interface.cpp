@@ -65,6 +65,25 @@ struct Fixture {
 
 } // namespace
 
+SCENARIO("ISO 15118-20 DC requires a compatibility check callback") {
+    iso15118::TbdConfig config{{},
+                               "lo",
+                               iso15118::config::TlsNegotiationStrategy::ACCEPT_CLIENT_OFFER,
+                               /*enable_sdp_server=*/false};
+    iso15118::session::EvseSetupConfig setup;
+    setup.supported_energy_services = {iso15118::message_20::datatypes::ServiceCategory::DC};
+    MockConnectionFactory factory;
+
+    GIVEN("the callback is missing") {
+        iso15118::session::feedback::Callbacks callbacks;
+
+        THEN("controller initialization fails") {
+            REQUIRE_THROWS_AS(iso15118::TbdController(std::move(config), callbacks, std::move(setup), factory.fn()),
+                              std::invalid_argument);
+        }
+    }
+}
+
 SCENARIO("A missing interface at startup is waited for") {
     Fixture f;
     f.make_controller();
