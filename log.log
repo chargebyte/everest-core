@@ -1,0 +1,122 @@
+i found this again  then i waited in this state for > 1 min but it did not restart.......................2026-11-05T17:42:34.477459+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: A → B0
+2026-11-05T17:42:34.744734+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_mcs_hlc_enable: true
+2026-11-05T17:42:34.887361+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: B0 → B
+2026-11-05T17:42:34.888349+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: simulate CP change: A → B
+2026-11-05T17:42:34.920393+0100 parsley manager[9016]: [INFO] iso15118_charge  :: V2G communication setup timeout started (18000 ms)
+2026-11-05T17:42:35.056892+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Currently Plug&Charge is not supported and ignored
+2026-11-05T17:42:35.085747+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:35.093732+0100 parsley manager[9002]: [INFO] auth:Auth        :: Plug In event for evse#1, starting auth
+2026-11-05T17:42:35.596152+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_pwm_on: setting new duty cycle of 5.0% (ignored)
+2026-11-05T17:42:36.085898+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:36.086916+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:37.085967+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:37.087006+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:38.084890+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:38.085270+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:39.085070+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:39.085070+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:40.084902+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:40.085401+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:41.084871+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:41.085313+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:42.084980+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:42.086064+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:43.085014+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:43.086058+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:44.085162+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:44.086184+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:45.085178+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:45.086317+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:45.124782+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:42:46.085149+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:46.085636+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:47.085188+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:47.085570+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:48.085281+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:48.086440+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:49.085463+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:49.086532+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:50.085383+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:50.085766+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:51.085298+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:51.085708+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:52.085487+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:52.086558+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:53.085503+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:53.086839+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:54.085494+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:54.085888+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:54.323269+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:42:55.085436+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:55.085847+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:56.085609+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:56.085609+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:57.085611+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:57.086048+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:42:58.085540+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:42:58.085938+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:00.085792+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:00.086823+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:01.085711+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:01.086135+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:02.085738+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:02.086146+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:03.085693+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:03.086069+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:04.086192+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:04.087309+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:05.085779+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:05.086385+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:06.085885+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:06.086413+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:07.086000+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:07.086388+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:08.085995+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:08.087210+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:09.085936+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:09.086311+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:11.093874+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:11.094918+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:12.086159+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:12.086630+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:13.086097+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:13.087211+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:14.086369+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:14.087524+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:15.086172+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:15.086545+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:16.086360+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:16.086761+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:18.086288+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:18.087893+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:19.086376+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:19.087675+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:20.086648+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:20.087940+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:21.086531+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:21.087040+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:22.086406+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:22.086972+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:23.085444+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:23.086739+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:24.085646+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Got SDP request from fe80::1%eth1
+2026-11-05T17:43:24.085646+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Ignoring sdp request message because a session is already created and running
+2026-11-05T17:43:24.327175+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:43:54.324610+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:43:54.885907+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:43:55.077184+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:44:13.013406+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: ID change detected: Connected → NotConnected
+2026-11-05T17:44:13.015479+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: B → A
+2026-11-05T17:44:13.015479+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: simulate CP change: B → A
+2026-11-05T17:44:13.061086+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_cp_state_X1: setting new duty cycle of 100.0% (ignored)
+2026-11-05T17:44:13.139304+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Data link lost; terminating active V2G session
+2026-11-05T17:44:13.139304+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Closing TCP connection
+2026-11-05T17:44:13.250979+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Currently Plug&Charge is not supported and ignored
+2026-11-05T17:44:13.298055+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_cp_state_X1: setting new duty cycle of 100.0% (ignored)
+2026-11-05T17:44:13.336746+0100 parsley manager[9004]: [INFO] connector:EvseM  :: All errors cleared
+2026-11-05T17:44:13.338687+0100 parsley manager[9004]: [INFO] connector:EvseM  :: All errors cleared
+2026-11-05T17:44:15.141133+0100 parsley manager[9016]: [INFO] iso15118_charge  :: TCP connection closed gracefully
+2026-11-05T17:44:15.141133+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Connection is closed
+2026-11-05T17:44:15.182441+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_cp_state_X1: setting new duty cycle of 100.0% (ignored)
+2026-11-05T17:44:24.323334+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:44:25.119973+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.

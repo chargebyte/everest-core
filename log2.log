@@ -1,0 +1,141 @@
+NO                         -11-05T17:16:26.013704+0100 parsley manager[9047]:     "max_charge_current": 6000.0,
+2026-11-05T17:16:26.013704+0100 parsley manager[9047]:     "max_charge_power": 6000000.0,
+2026-11-05T17:16:26.013704+0100 parsley manager[9047]:     "max_voltage": 1450.0,
+2026-11-05T17:16:26.013704+0100 parsley manager[9047]:     "min_charge_current": 50.0,
+2026-11-05T17:16:26.013704+0100 parsley manager[9047]:     "min_charge_power": 25000.0,
+2026-11-05T17:16:26.013704+0100 parsley manager[9047]:     "min_voltage": 500.0,
+2026-11-05T17:16:26.013704+0100 parsley manager[9047]:     "target_soc": 0
+2026-11-05T17:16:26.013704+0100 parsley manager[9047]: }
+2026-11-05T17:16:26.031868+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: B → C
+2026-11-05T17:16:26.034486+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: simulate CP change: B → C
+2026-11-05T17:16:26.356770+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_allow_power_on: request to CLOSE the contactor (simulated)
+2026-11-05T17:16:26.381971+0100 parsley manager[9004]: [INFO] connector:EvseM  :: EV reports 1450 V as maximum voltage
+2026-11-05T17:16:26.382393+0100 parsley manager[9004]: [INFO] connector:EvseM  :: CableCheck: Using 1450 V
+2026-11-05T17:16:26.387858+0100 parsley manager[9047]: [INFO] profinet:Profin  :: Set mode: Export ChargingPhase: CableCheck
+2026-11-05T17:16:27.861074+0100 parsley manager[9004]: [WARN] connector:EvseM bool module::EvseManager::wait_powersupply_DC_voltage_reached(double) :: Cancel cable check wait voltage reached
+2026-11-05T17:16:27.872538+0100 parsley manager[9047]: [INFO] profinet:Profin  :: Set mode: Off ChargingPhase: Other
+2026-11-05T17:16:27.948659+0100 parsley manager[9004]: [WARN] connector:EvseM bool module::EvseManager::wait_powersupply_DC_below_voltage(double) :: Cancel cable check wait below voltage
+2026-11-05T17:16:27.992609+0100 parsley manager[9004]: [ERRO] connector:EvseM void module::EvseManager::fail_cable_check(const string&) :: Voltage did not drop below 60V within timeout, sending CableCheck Finished(false) anyway
+2026-11-05T17:16:29.124976+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: C → B
+2026-11-05T17:16:29.126353+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: simulate CP change: C → B
+2026-11-05T17:16:29.168395+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_allow_power_on: request to OPEN the contactor (simulated)
+2026-11-05T17:16:29.357607+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_mcs_hlc_enable: false
+2026-11-05T17:16:29.418425+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not change charging state: no transaction for evse id 1
+2026-11-05T17:16:29.536914+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: B → B0
+2026-11-05T17:16:33.037543+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Closing TCP connection
+2026-11-05T17:16:35.037922+0100 parsley manager[9016]: [INFO] iso15118_charge  :: TCP connection closed gracefully
+2026-11-05T17:16:35.039363+0100 parsley manager[9016]: [INFO] iso15118_charge  :: Connection is closed
+2026-11-05T17:16:35.042065+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_cp_state_X1: setting new duty cycle of 100.0% (ignored)
+2026-11-05T17:16:54.321446+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:17:00.630014+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: ID change detected: Connected → NotConnected
+2026-11-05T17:17:00.633845+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: B0 → A
+2026-11-05T17:17:00.633845+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: simulate CP change: B → A
+2026-11-05T17:17:00.676550+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_cp_state_X1: setting new duty cycle of 100.0% (ignored)
+2026-11-05T17:17:00.810758+0100 parsley manager[9016]: [WARN] iso15118_charge  :: Currently Plug&Charge is not supported and ignored
+2026-11-05T17:17:00.898228+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_cp_state_X1: setting new duty cycle of 100.0% (ignored)
+2026-11-05T17:17:00.941700+0100 parsley manager[9004]: [INFO] connector:EvseM  :: All errors cleared
+2026-11-05T17:17:00.944147+0100 parsley manager[9004]: [INFO] connector:EvseM  :: All errors cleared
+2026-11-05T17:17:14.881697+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:17:15.072343+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:17:24.321205+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:17:45.114682+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:17:54.320453+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:18:24.321620+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:18:54.321033+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:18:54.889210+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:18:55.082306+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:19:24.321232+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:19:25.125016+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:19:54.321314+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:20:24.329862+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:20:34.881128+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:20:35.092235+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:20:54.320504+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:21:05.135939+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:21:24.321050+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:21:54.322013+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:22:14.985069+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:22:15.184970+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:22:24.320430+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:22:45.227856+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:22:54.321190+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:23:24.328884+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:23:54.321189+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:23:54.993154+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:23:55.204426+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:24:24.320989+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:24:25.246870+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:24:54.321978+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:25:24.321761+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:25:34.881130+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:25:35.088182+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:25:54.322456+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:26:05.131238+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:26:24.323415+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:26:54.321923+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:27:14.885105+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:27:15.082231+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:27:24.321971+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:27:45.124724+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:27:54.322884+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:28:24.321764+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:28:54.322420+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:28:54.889873+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:28:55.099540+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:29:24.322195+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:29:25.142192+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:29:54.322218+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:30:24.323251+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:30:34.981219+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:30:35.194153+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:30:54.321944+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:31:05.236942+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:31:24.322717+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:31:54.322384+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:32:14.986129+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:32:15.177282+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:32:24.322301+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:32:45.219199+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:32:54.323005+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:33:24.322339+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:33:54.322207+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:33:54.893840+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:33:55.091348+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:34:24.322787+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:34:25.133229+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:34:54.322272+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:35:24.322241+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:35:34.881210+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:35:35.098405+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:35:54.322202+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:36:05.142816+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:36:24.322373+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:36:54.322353+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:37:14.885173+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:37:15.106183+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:37:24.322908+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:37:45.150268+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:37:54.322814+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:38:24.323061+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:38:54.323811+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:38:54.985166+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:38:55.199833+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:39:24.322618+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:39:25.244212+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:39:54.322908+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:40:24.323275+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:40:34.885316+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:40:35.088703+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:40:54.323489+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:41:05.129919+0100 parsley systemd[1]: systemd-timedated.service: Deactivated successfully.
+2026-11-05T17:41:24.323325+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:41:54.323251+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:42:14.885118+0100 parsley systemd[1]: Starting Time & Date Service...
+2026-11-05T17:42:15.076831+0100 parsley systemd[1]: Started Time & Date Service.
+2026-11-05T17:42:24.324068+0100 parsley manager[9017]: [WARN] ocpp:OCPP201     :: Can not apply external limits! No evse energy sink configured for evse_id: 0
+2026-11-05T17:42:34.475746+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: ID change detected: NotConnected → Connected
+2026-11-05T17:42:34.477459+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: A → B0
+2026-11-05T17:42:34.744734+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: handle_mcs_hlc_enable: true
+2026-11-05T17:42:34.887361+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: CE change detected: B0 → B
+2026-11-05T17:42:34.888349+0100 parsley manager[9003]: [INFO] bsp:CbParsleyDr  :: simulate CP change: A → B
+2026-11-05T17:42:34.920393+0100 parsley manager[9016]: [INFO] iso15118_charge  :: V2G communication setup timeout started (18000
