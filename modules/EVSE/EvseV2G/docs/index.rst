@@ -50,6 +50,17 @@ Smart Charging
 Internet Service         
 =======================  ==================
 
+DC compatibility check
+======================
+
+For DIN SPEC 70121 and ISO 15118-2, the charge-parameter compatibility check
+follows IEC 61851-23:2023 CC.5.6. If the EV omits
+``EVMaximumPowerLimit`` or sends zero, the effective EV maximum power is the
+greater of voltage times current and 200 kW. Incompatible voltage, current or
+power ranges produce ``FAILED_WrongChargeParameter`` and ``EVSE_Shutdown``.
+The effective EV maximum power is also published to EvseManager so its local
+energy limit uses the same fallback as the compatibility response.
+
 Welding detection
 =================
 

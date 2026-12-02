@@ -506,6 +506,9 @@ static void publish_iso_charge_parameter_discovery_req(
         float evMaximumVoltageLimit = calc_physical_value(
             v2g_charge_parameter_discovery_req->DC_EVChargeParameter.EVMaximumVoltageLimit.Value,
             v2g_charge_parameter_discovery_req->DC_EVChargeParameter.EVMaximumVoltageLimit.Multiplier);
+        evMaximumPowerLimit = dc_ev_maximum_power(
+            evMaximumVoltageLimit, evMaximumCurrentLimit, evMaximumPowerLimit,
+            v2g_charge_parameter_discovery_req->DC_EVChargeParameter.EVMaximumPowerLimit_isUsed != 0);
 
         if (ctx->telemetry_publisher) {
             ctx->telemetry_publisher->update_ev_electrical([&](V2gEvElectricalTracker& telemetry) {
@@ -540,10 +543,8 @@ static void publish_iso_charge_parameter_discovery_req(
             });
         }
 
-        publish_dc_ev_maximum_limits(
-            ctx, evMaximumCurrentLimit, (unsigned int)1, evMaximumPowerLimit,
-            v2g_charge_parameter_discovery_req->DC_EVChargeParameter.EVMaximumPowerLimit_isUsed, evMaximumVoltageLimit,
-            (unsigned int)1);
+        publish_dc_ev_maximum_limits(ctx, evMaximumCurrentLimit, (unsigned int)1, evMaximumPowerLimit, (unsigned int)1,
+                                     evMaximumVoltageLimit, (unsigned int)1);
         publish_DcEvStatus(ctx, v2g_charge_parameter_discovery_req->DC_EVChargeParameter.DC_EVStatus);
 
         dc_charging_parameters.ev_max_current = evMaximumCurrentLimit;
@@ -1698,13 +1699,27 @@ static enum v2g_event handle_iso_charge_parameter_discovery(struct v2g_connectio
 
         const auto ev_maximum_current_limit = physical_value_to_float(req->DC_EVChargeParameter.EVMaximumCurrentLimit);
         const auto ev_maximum_voltage_limit = physical_value_to_float(req->DC_EVChargeParameter.EVMaximumVoltageLimit);
+        const auto communicated_ev_maximum_power_limit =
+            physical_value_to_float(req->DC_EVChargeParameter.EVMaximumPowerLimit);
+        const auto ev_maximum_power_limit =
+            dc_ev_maximum_power(ev_maximum_voltage_limit, ev_maximum_current_limit, communicated_ev_maximum_power_limit,
+                                req->DC_EVChargeParameter.EVMaximumPowerLimit_isUsed != 0);
         const auto evse_minimum_current_limit =
             physical_value_to_float(conn->ctx->evse_v2g_data.power_capabilities.min_current);
         const auto evse_minimum_voltage_limit =
             physical_value_to_float(conn->ctx->evse_v2g_data.power_capabilities.min_voltage);
+        const auto evse_minimum_power_limit =
+            physical_value_to_float(conn->ctx->evse_v2g_data.power_capabilities.min_power);
+        const auto evse_maximum_power_limit =
+            physical_value_to_float(conn->ctx->evse_v2g_data.power_capabilities.max_power);
+
+        populate_physical_value_float(&res->DC_EVSEChargeParameter.EVSEMaximumPowerLimit,
+                                      std::min(ev_maximum_power_limit, evse_maximum_power_limit), 1,
+                                      iso2_unitSymbolType_W);
 
         if (ev_maximum_current_limit <= evse_minimum_current_limit ||
-            ev_maximum_voltage_limit <= evse_minimum_voltage_limit) {
+            ev_maximum_voltage_limit <= evse_minimum_voltage_limit ||
+            ev_maximum_power_limit <= evse_minimum_power_limit) {
             res->ResponseCode = iso2_responseCodeType_FAILED_WrongChargeParameter;
             res->DC_EVSEChargeParameter.DC_EVSEStatus.EVSEStatusCode = iso2_DC_EVSEStatusCodeType_EVSE_Shutdown;
         }

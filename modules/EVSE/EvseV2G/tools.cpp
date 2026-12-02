@@ -200,6 +200,11 @@ double calc_physical_value(const int16_t& value, const int8_t& multiplier) {
     return static_cast<double>(value * pow(10.0, multiplier));
 }
 
+double dc_ev_maximum_power(double voltage, double current, double power, bool power_is_used) {
+    // IEC 61851-23:2023, CC.5.6: omitted or zero EV power uses at least 200 kW.
+    return power_is_used and power != 0. ? power : std::max(voltage * current, 200000.);
+}
+
 types::iso15118::HashAlgorithm convert_to_hash_algorithm(const types::evse_security::HashAlgorithm hash_algorithm) {
     switch (hash_algorithm) {
     case types::evse_security::HashAlgorithm::SHA256:

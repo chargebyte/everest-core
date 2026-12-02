@@ -58,6 +58,8 @@ long long int getmonotonictime(void);
  */
 double calc_physical_value(const int16_t& value, const int8_t& multiplier);
 
+double dc_ev_maximum_power(double voltage, double current, double power, bool power_is_used);
+
 /**
  * \brief convert the given \p hash_algorithm to type types::iso15118::HashAlgorithm
  * \param hash_algorithm

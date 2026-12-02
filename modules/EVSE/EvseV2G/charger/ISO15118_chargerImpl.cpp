@@ -612,6 +612,8 @@ void ISO15118_chargerImpl::handle_update_dc_minimum_limits(types::iso15118::DcEv
     populate_physical_value_float(&v2g_ctx->evse_v2g_data.evse_minimum_voltage_limit,
                                   static_cast<long long int>(minimum_limits.evse_minimum_voltage_limit), 1,
                                   iso2_unitSymbolType_V);
+    populate_physical_value(&v2g_ctx->evse_v2g_data.power_capabilities.min_power,
+                            minimum_limits.evse_minimum_power_limit, iso2_unitSymbolType_W);
 }
 
 void ISO15118_chargerImpl::handle_update_isolation_status(types::iso15118::IsolationStatus& isolation_status) {
@@ -715,6 +717,9 @@ void ISO15118_chargerImpl::handle_reset_error() {
     v2g_ctx_init_dc_evse_status_codes(v2g_ctx);
 
     // Todo(sl): check if emergency should be cleared here?
+}
+
+void ISO15118_chargerImpl::shutdown() {
 }
 
 } // namespace charger

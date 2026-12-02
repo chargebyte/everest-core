@@ -190,6 +190,7 @@ struct PowerCapabilities {
     iso2_PhysicalValueType max_current;
     iso2_PhysicalValueType min_current;
     iso2_PhysicalValueType max_power;
+    iso2_PhysicalValueType min_power;
     iso2_PhysicalValueType max_voltage;
     iso2_PhysicalValueType min_voltage;
 };
