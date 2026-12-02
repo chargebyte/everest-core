@@ -1,5 +1,13 @@
 # EVerest: Agent Guidelines
 
+## Local user constraint
+
+Never run builds in this repository. Do not execute build commands or any tests,
+checks, configuration steps, code-generation commands, or other actions that may
+trigger a build. This constraint overrides build and test commands documented below.
+
+Write all code-review findings and review summaries in German.
+
 Guidance for AI coding agents working in `EVerest`, the mono-repository formerly named
 `everest-core`: runtime manager, modules, shared libraries, interface definitions, test
 infrastructure. C++ primary, plus Python, Rust and JavaScript. CMake, any generator;
