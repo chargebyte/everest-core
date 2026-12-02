@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <framework/ModuleAdapter.hpp>
 #include <framework/everest.hpp>
 #include <tests/mock_mqtt_abstraction.hpp>
 #include <utils/config.hpp>
@@ -214,4 +215,51 @@ TEST_CASE("Cmd result arriving after the call gave up is ignored", "[everest][cm
 
     CHECK(fixture.mqtt->registered_handlers().count(response_topic) == 0);
     CHECK_NOTHROW((*result_handler->handler)(response_topic, json{{"id", call_id}, {"retval", nullptr}}));
+}
+
+TEST_CASE("Expired command deadlines do not publish a request", "[everest][cmd_result]") {
+    EverestFixture fixture;
+    const auto deadline = std::chrono::steady_clock::now() - std::chrono::milliseconds(1);
+
+    CHECK_THROWS_AS(fixture.everest.call_cmd({"r", 0}, "set_value", {{"value", {{"x", 1}}}}, deadline),
+                    Everest::CmdTimeout);
+    CHECK(fixture.mqtt->published().empty());
+}
+
+TEST_CASE("Command response waits end at the supplied deadline", "[everest][cmd_result]") {
+    EverestFixture fixture;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
+
+    CHECK_THROWS_AS(fixture.everest.call_cmd({"r", 0}, "set_value", {{"value", {{"x", 1}}}}, deadline),
+                    Everest::CmdTimeout);
+    CHECK(std::chrono::steady_clock::now() >= deadline);
+    for (const auto& [topic, handler] : fixture.mqtt->registered_handlers()) {
+        CHECK(handler->type != HandlerType::Result);
+    }
+}
+
+TEST_CASE("Command adapter forwards deadlines without changing ordinary calls", "[everest][cmd_result]") {
+    Everest::ModuleAdapter adapter{};
+    bool ordinary_call = false;
+    bool deadline_call = false;
+    const auto deadline = std::chrono::steady_clock::now();
+    adapter.call = [&](const Requirement&, const std::string&, const Parameters&) -> Result {
+        ordinary_call = true;
+        return json{};
+    };
+    adapter.call_until = [&](const Requirement&, const std::string&, const Parameters&,
+                             std::chrono::steady_clock::time_point received_deadline) -> Result {
+        CHECK(received_deadline == deadline);
+        deadline_call = true;
+        return json{};
+    };
+
+    adapter.call_with_deadline({"r", 0}, "set_value", {}, std::nullopt);
+    CHECK(ordinary_call);
+    CHECK_FALSE(deadline_call);
+
+    ordinary_call = false;
+    adapter.call_with_deadline({"r", 0}, "set_value", {}, deadline);
+    CHECK_FALSE(ordinary_call);
+    CHECK(deadline_call);
 }

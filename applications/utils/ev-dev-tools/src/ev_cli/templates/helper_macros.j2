@@ -49,6 +49,7 @@ static_cast<{{ arg.cpp_type }}>
 {%- for arg in cmd.args -%}
 {{ cpp_type(arg, none, true) }} {{ arg.name }}{{ ', ' if not loop.last }}
 {%- endfor -%}
+{{ ", " if cmd.args }}std::optional<std::chrono::steady_clock::time_point> command_deadline = std::nullopt
 )
 {%- endmacro %}
 

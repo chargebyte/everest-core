@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <future>
 #include <map>
@@ -410,8 +412,13 @@ void Everest::disconnect() {
     this->mqtt_abstraction->disconnect();
 }
 
-json Everest::call_cmd(const Requirement& req, const std::string& cmd_name, const json& json_args) {
+json Everest::call_cmd(const Requirement& req, const std::string& cmd_name, const json& json_args,
+                       std::optional<std::chrono::steady_clock::time_point> deadline) {
     BOOST_LOG_FUNCTION();
+
+    if (deadline.has_value() and std::chrono::steady_clock::now() >= *deadline) {
+        EVLOG_AND_THROW(CmdTimeout("Command deadline expired before preparing the request"));
+    }
 
     // resolve requirement
     const auto& connections = this->config.resolve_requirement(this->module_id, req.id);
@@ -505,14 +512,19 @@ json Everest::call_cmd(const Requirement& req, const std::string& cmd_name, cons
 
     MqttMessagePayload payload{MqttMessageType::Cmd, cmd_publish_data};
 
+    if (deadline.has_value() and std::chrono::steady_clock::now() >= *deadline) {
+        this->mqtt_abstraction->unregister_handler(cmd_response_topic, res_token);
+        EVLOG_AND_THROW(CmdTimeout("Command deadline expired before publishing the request"));
+    }
     this->mqtt_abstraction->publish(cmd_topic, payload, QOS::QOS2);
 
     // wait for result future
-    const std::chrono::time_point<std::chrono::steady_clock> res_wait =
-        std::chrono::steady_clock::now() + this->remote_cmd_res_timeout;
+    // An explicit deadline includes local preparation; calls without one retain their response-wait timeout.
+    const auto res_wait = deadline.value_or(std::chrono::steady_clock::now() + this->remote_cmd_res_timeout);
     std::future_status res_future_status = std::future_status::deferred;
     do {
-        res_future_status = res_future.wait_for(remote_cmd_res_timeout_step);
+        res_future_status =
+            res_future.wait_until(std::min(res_wait, std::chrono::steady_clock::now() + remote_cmd_res_timeout_step));
     } while (!this->shutdown_processed &&
              (res_future_status == std::future_status::deferred ||
               (res_future_status == std::future_status::timeout && std::chrono::steady_clock::now() < res_wait)));

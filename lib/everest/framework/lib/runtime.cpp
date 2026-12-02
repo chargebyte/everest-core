@@ -778,6 +778,11 @@ int ModuleLoader::initialize() {
             return everest.call_cmd(req, cmd_name, args);
         };
 
+        module_adapter.call_until = [&everest](const Requirement& req, const std::string& cmd_name,
+                                               const Parameters& args, std::chrono::steady_clock::time_point deadline) {
+            return everest.call_cmd(req, cmd_name, args, deadline);
+        };
+
         module_adapter.publish = [&everest](const std::string& req, const std::string& var_name, const Value& value) {
             return everest.publish_var(req, var_name, value);
         };

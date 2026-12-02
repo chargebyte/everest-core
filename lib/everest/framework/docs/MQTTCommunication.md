@@ -31,6 +31,14 @@ The payload contains the actual variable data in the `data` field.
 
 The following structure applies for command topics. Modules that provide (implement) the command subscribe to the command topic, while modules that call the command publish to it. Each command call generates a unique UUID as the call ID. The origin field identifies the calling module. Command handlers process the request and publish responses to a separate response topic.
 
+C++ command callers may pass an optional `std::chrono::steady_clock::time_point`
+as the last argument to a generated `call_*` method. This absolute deadline bounds
+local command preparation and the response wait; it is not restarted at publication.
+Without a deadline, the existing 120-second timeout applies. Expiry raises
+`CmdTimeout` at the caller; it does not cancel execution of a remote handler.
+Blocking MQTT operations and operating-system scheduling are not preempted by this
+response-wait deadline.
+
 ### Topic Structure
 
 ```bash

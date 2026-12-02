@@ -8,6 +8,7 @@
 #include <functional>
 #include <future>
 #include <map>
+#include <optional>
 #include <set>
 #include <thread>
 #include <variant>
@@ -81,9 +82,11 @@ public:
 
     ///
     /// \brief Provides functionality for calling commands of other modules. The module is identified by the given \p
-    /// req, the command by the given command name \p cmd_name and the needed arguments by \p args
+    /// req, the command by the given command name \p cmd_name and the needed arguments by \p args.
+    /// An optional steady-clock deadline includes preparation and response waiting; expiry does not cancel the callee.
     ///
-    nlohmann::json call_cmd(const Requirement& req, const std::string& cmd_name, const nlohmann::json& args);
+    nlohmann::json call_cmd(const Requirement& req, const std::string& cmd_name, const nlohmann::json& args,
+                            std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt);
 
     ///
     /// \brief Publishes a variable of the given \p impl_id, names \p var_name with the given \p value

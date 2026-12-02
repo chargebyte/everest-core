@@ -107,6 +107,20 @@ struct ModuleAdapter {
     using GetConfigServiceClientFunc = std::function<std::shared_ptr<config::ConfigServiceClient>()>;
 
     CallFunc call;
+    std::function<Result(const Requirement&, const std::string&, const Parameters&,
+                         std::chrono::steady_clock::time_point)>
+        call_until;
+
+    Result call_with_deadline(const Requirement& req, const std::string& cmd, const Parameters& args,
+                              std::optional<std::chrono::steady_clock::time_point> deadline) {
+        if (deadline.has_value()) {
+            if (not call_until) {
+                throw CmdError("Command adapter does not support deadlines");
+            }
+            return call_until(req, cmd, args, *deadline);
+        }
+        return call(req, cmd, args);
+    }
     PublishFunc publish;
     SubscribeFunc subscribe;
     GetErrorManagerImplFunc get_error_manager_impl;

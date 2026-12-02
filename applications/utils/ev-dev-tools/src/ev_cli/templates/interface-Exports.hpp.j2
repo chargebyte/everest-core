@@ -3,7 +3,10 @@
 #ifndef {{ info.hpp_guard }}
 #define {{ info.hpp_guard }}
 
-{{ print_template_info('5') }}
+{{ print_template_info('6') }}
+
+#include <chrono>
+#include <optional>
 
 #include <framework/ModuleAdapter.hpp>
 #include <utils/types.hpp>
@@ -107,7 +110,7 @@ public:
         {% endif %}
         {% endif %}
         {% endfor %}
-        {{ '' }}{% if cmd.result %}Result result = {% endif %}_adapter->call(_req, "{{ cmd.name }}",
+        {{ '' }}{% if cmd.result %}Result result = {% endif %}_adapter->call_with_deadline(_req, "{{ cmd.name }}",
         {{ 'Parameters{' }}
         {% for arg in cmd.args %}
         {% if 'enum_type' in arg %}
@@ -125,7 +128,7 @@ public:
         {% endif%}
         {% if not loop.last %},{% endif %}
         {% endfor %}
-        {{ '}' }}
+        {{ '}' }}, command_deadline
         );
         {% if cmd.result %}
         {% if 'enum_type' in cmd.result %}
