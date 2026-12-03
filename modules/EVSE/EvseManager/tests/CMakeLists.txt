@@ -15,11 +15,13 @@ target_include_directories(${TEST_TARGET_NAME} PRIVATE
 )
 
 target_sources(${TEST_TARGET_NAME} PRIVATE
+    AcSessionConfigurationStoreTest.cpp
     BspCapabilitiesStoreTest.cpp
     ConnectorLockConfirmationTest.cpp
     CpStateFrameEmitterTest.cpp
     EnergyTransferModesTest.cpp
     EventQueueTest.cpp
+    FakeDcAttemptTest.cpp
     ErrorHandlingTest.cpp
     DcSetpointTest.cpp
     IECStateMachineTest.cpp
@@ -28,6 +30,7 @@ target_sources(${TEST_TARGET_NAME} PRIVATE
     PowermeterLimitsTest.cpp
     PowerSupplyMeasurementWaiterTest.cpp
     RandomDelayDurationTest.cpp
+    SelectedProtocolTest.cpp
     SessionLogTest.cpp
     V2gMessageTest.cpp
     VoltagePlausibilityMonitorTest.cpp
