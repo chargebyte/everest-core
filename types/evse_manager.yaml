@@ -159,6 +159,30 @@ types:
       - Error_NotSupported
       - Error_NotCharging
       - Error_Hardware
+  ReinitStateEnum:
+    description: >-
+      State to use for charging-session reinitialization.
+        CPStateE: Applies CP state E (0 V) to wake up legacy EV implementations.
+        CPStateF: Applies CP state F (-12 V) to indicate that the EVSE is unavailable.
+        CPStateX1: Applies CP state X1 (+12 V) to indicate that the EVSE will not deliver energy.
+    type: string
+    enum:
+      - CPStateE
+      - CPStateF
+      - CPStateX1
+  ReinitConfiguration:
+    description: Configuration for a reinitialization state transition.
+    type: object
+    additionalProperties: false
+    properties:
+      state_transition:
+        description: Control-pilot state to apply during reinitialization.
+        type: string
+        $ref: /evse_manager#/ReinitStateEnum
+      duration:
+        description: Duration of the state transition in milliseconds.
+        type: integer
+        minimum: 0
   SessionEventEnum:
     description: >-
       Session Event enum
@@ -173,7 +197,8 @@ types:
         ChargingStarted: DC: CurrentDemand has started. AC: Auth is ok and car requested power (state C/D)
         ChargingPausedEV: Signaled when charging is paused by the EV
         ChargingPausedEVSE: Signaled when charging is paused by the EVSE
-        StoppingCharging: EVSE has started to stop the charging process. DC: CurrentDemand has finished, now doing WeldingCheck etc, AC: Wait for car to return to state B or A
+        StoppingCharging: EVSE has started stopping. DC: CurrentDemand has finished; WeldingCheck follows. AC: Wait
+        for state B/A. This event is not emitted when stopping only to reinitialize the session.
         ChargingFinished: Charging is finished. Essentially the same as TransactionFinished, but emitted for clarity
         TransactionFinished: Signaled when the transaction finished. Transaction finishes at the point where one of the preconditions for charging irrevocably becomes false: When a user swipes to stop the transaction and the stop is authorized.
         SessionFinished: Session finishes at the point that the EVSE is available again (no cable plugged)
@@ -182,6 +207,7 @@ types:
         PluginTimeout: Signaled when an EV has been plugged in but no authorization is present within specified ConnectionTimeout
         SwitchingPhases: Signaled when the EVSE Manager starts switching phases
         SessionResumed: Signaled when a session is resumed at startup (e.g. because of previous powerloss)
+        Reinit: Reinitialization starts, including its graceful stop and safety waits.
     type: string
     enum:
       - Authorized
@@ -204,6 +230,7 @@ types:
       - PluginTimeout
       - SwitchingPhases
       - SessionResumed
+      - Reinit
   SessionStarted:
     description: Data for the SessionStarted event
     type: object
