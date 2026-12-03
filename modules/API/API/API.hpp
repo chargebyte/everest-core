@@ -93,6 +93,7 @@ private:
         ChargingPausedEV,
         ChargingPausedEVSE,
         Charging,
+        Reinit,
         AuthTimeout,
         Finished,
         FinishedEVSE,

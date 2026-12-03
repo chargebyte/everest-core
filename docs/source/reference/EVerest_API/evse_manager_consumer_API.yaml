@@ -3,7 +3,7 @@ asyncapi: 3.0.0
 id: 'pionix:de:everest:evse_manager_consumer_API'
 info:
   title: 'EVerest API definition for the use of the EVSE manager'
-  version: 1.1.0
+  version: 1.2.0
   description: >-
     API to allow EVerest API clients to use the EvseManager module.
 
@@ -2051,6 +2051,7 @@ components:
           - Unplugged: No EV is connected
           - Disabled: EVSE is disabled on not available for energy transfer
           - Preparing: First user interaction occured, e.g. plug in of EV or authorization has been received
+          - Reinit: The charging session is being reinitialized
           - AuthRequired: EV is plugged in and EVSE is waiting for authorization
           - ChargingPausedEV: Session is paused by EV
           - ChargingPausedEVSE: Session is paused by EVSE
@@ -2065,6 +2066,7 @@ components:
           - Unplugged
           - Disabled
           - Preparing
+          - Reinit
           - Reserved
           - AuthRequired
           - ChargingPausedEV
@@ -2703,6 +2705,7 @@ components:
         - PluginTimeout: Signaled when an EV has been Plugged in but no authorization is present within specified ConnectionTimeout
         - SwitchingPhases: Signals that 1ph/3ph switching was started on AC charging
         - SessionResumed: Signaled when a session is resumed at startup (e.g. because of previous powerloss)
+        - Reinit: Signaled when a charging session reinitialization sequence has started
       type: string
       enum:
         - Authorized
@@ -2725,6 +2728,7 @@ components:
         - PluginTimeout
         - SwitchingPhases
         - SessionResumed
+        - Reinit
     SessionFinished:
       description: Data for the SessionFinished event
       type: object
