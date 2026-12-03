@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "../data/DataStore.hpp"
+#include "../helpers/Conversions.hpp"
 #include "../helpers/ErrorHandler.hpp"
 #include "../helpers/JsonRpcUtils.hpp"
 #include "../helpers/RequestHandlerDummy.hpp"
@@ -15,6 +16,26 @@
 using namespace server;
 using namespace rpc;
 using namespace json_rpc_utils;
+
+TEST(EvseStateConversionTest, ReinitRemainsVisibleAsASeparateRpcState) {
+    types::evse_manager::SessionEvent event;
+    event.event = types::evse_manager::SessionEventEnum::Reinit;
+
+    EXPECT_EQ(types::json_rpc_api::evse_manager_session_event_to_evse_state(event),
+              types::json_rpc_api::EVSEStateEnum::Reinit);
+}
+
+TEST(EvseStateConversionTest, ReinitCanBeSerializedInStatusChangedPayload) {
+    RPCDataTypes::EVSEStatusObj status{};
+    status.state = RPCDataTypes::EVSEStateEnum::Reinit;
+    status.charge_protocol = RPCDataTypes::ChargeProtocolEnum::Unknown;
+    RPCDataTypes::EVSEStatusChangedObj status_changed;
+    status_changed.evse_index = 1;
+    status_changed.evse_status = status;
+
+    nlohmann::json payload = status_changed;
+    EXPECT_EQ(payload["evse_status"]["state"], "Reinit");
+}
 
 class RpcHandlerTest : public ::testing::Test {
 protected:
@@ -849,6 +870,85 @@ TEST_F(RpcHandlerTest, EvseEnableConnectorReq) {
     // Send EVSE.EnableConnector request with invalid connector ID
     send_req_and_validate_res(client, evse_enable_connector_req_invalid_connector_index,
                               expected_error_invalid_connector_index, is_key_value_in_json_rpc_result);
+}
+
+// Test: Connect to WebSocket server and send EVSE.ReinitChargingSession requests with and without configuration
+TEST_F(RpcHandlerTest, EvseReinitChargingSessionReq) {
+    WebSocketTestClient client("localhost", test_port);
+    ASSERT_TRUE(client.connect());
+    ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
+
+    const nlohmann::json reinit_with_defaults =
+        create_json_rpc_request("EVSE.ReinitChargingSession", {{"evse_index", 1}}, 1);
+    const nlohmann::json reinit_with_configuration = create_json_rpc_request(
+        "EVSE.ReinitChargingSession",
+        {{"evse_index", 1}, {"reinit_configuration", {{"state_transition", "CPStateE"}, {"duration", 4000}}}}, 2);
+    const nlohmann::json reinit_with_invalid_transition =
+        create_json_rpc_request("EVSE.ReinitChargingSession",
+                                {{"evse_index", 1}, {"reinit_configuration", {{"state_transition", "invalid"}}}}, 3);
+    const nlohmann::json reinit_with_invalid_duration = create_json_rpc_request(
+        "EVSE.ReinitChargingSession", {{"evse_index", 1}, {"reinit_configuration", {{"duration", "4000"}}}}, 4);
+    const nlohmann::json reinit_with_invalid_configuration =
+        create_json_rpc_request("EVSE.ReinitChargingSession", {{"evse_index", 1}, {"reinit_configuration", 5}}, 5);
+    const nlohmann::json reinit_with_negative_duration = create_json_rpc_request(
+        "EVSE.ReinitChargingSession", {{"evse_index", 1}, {"reinit_configuration", {{"duration", -1}}}}, 6);
+    const nlohmann::json reinit_with_large_duration = create_json_rpc_request(
+        "EVSE.ReinitChargingSession", {{"evse_index", 1}, {"reinit_configuration", {{"duration", 2147483648ULL}}}}, 7);
+    const nlohmann::json reinit_with_float_duration = create_json_rpc_request(
+        "EVSE.ReinitChargingSession", {{"evse_index", 1}, {"reinit_configuration", {{"duration", 4.5}}}}, 8);
+    const nlohmann::json reinit_with_unknown_configuration_key = create_json_rpc_request(
+        "EVSE.ReinitChargingSession", {{"evse_index", 1}, {"reinit_configuration", {{"unknown", 1}}}}, 9);
+    const types::json_rpc_api::ErrorResObj result{RPCDataTypes::ResponseErrorEnum::NoError};
+    const types::json_rpc_api::ErrorResObj invalid_parameter{RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+
+    client.send_api_hello_req();
+    client.wait_for_data(std::chrono::seconds(1));
+
+    send_req_and_validate_res(client, reinit_with_defaults, create_json_rpc_response(result, 1));
+    EXPECT_FALSE(RequestHandlerDummy::last_reinit_configuration.state_transition.has_value());
+    EXPECT_FALSE(RequestHandlerDummy::last_reinit_configuration.duration.has_value());
+
+    send_req_and_validate_res(client, reinit_with_configuration, create_json_rpc_response(result, 2));
+    ASSERT_TRUE(RequestHandlerDummy::last_reinit_configuration.state_transition.has_value());
+    EXPECT_EQ(*RequestHandlerDummy::last_reinit_configuration.state_transition,
+              types::evse_manager::ReinitStateEnum::CPStateE);
+    EXPECT_EQ(RequestHandlerDummy::last_reinit_configuration.duration, 4000);
+    RequestHandlerDummy::last_reinit_configuration = {types::evse_manager::ReinitStateEnum::CPStateF, 123};
+
+    send_req_and_validate_res(client, reinit_with_invalid_transition, create_json_rpc_response(invalid_parameter, 3));
+    send_req_and_validate_res(client, reinit_with_invalid_duration, create_json_rpc_response(invalid_parameter, 4));
+    send_req_and_validate_res(client, reinit_with_invalid_configuration,
+                              create_json_rpc_response(invalid_parameter, 5));
+    send_req_and_validate_res(client, reinit_with_negative_duration, create_json_rpc_response(invalid_parameter, 6));
+    send_req_and_validate_res(client, reinit_with_large_duration, create_json_rpc_response(invalid_parameter, 7));
+    send_req_and_validate_res(client, reinit_with_float_duration, create_json_rpc_response(invalid_parameter, 8));
+    send_req_and_validate_res(client, reinit_with_unknown_configuration_key,
+                              create_json_rpc_response(invalid_parameter, 9));
+    EXPECT_EQ(RequestHandlerDummy::last_reinit_configuration.state_transition,
+              types::evse_manager::ReinitStateEnum::CPStateF);
+    EXPECT_EQ(RequestHandlerDummy::last_reinit_configuration.duration, 123);
+}
+
+TEST_F(RpcHandlerTest, EvseReinitChargingSessionReqInBatchWithOmittedConfiguration) {
+    RequestHandlerDummy::last_reinit_configuration = {};
+    WebSocketTestClient client("localhost", test_port);
+    ASSERT_TRUE(client.connect());
+    ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
+    client.send_api_hello_req();
+    ASSERT_FALSE(client.wait_for_data(std::chrono::seconds(1)).empty());
+
+    const nlohmann::json request =
+        nlohmann::json::array({create_json_rpc_request("EVSE.ReinitChargingSession", {{"evse_index", 1}}, 1)});
+    client.send(request.dump());
+    const auto response_text = client.wait_for_data(std::chrono::seconds(1));
+    ASSERT_FALSE(response_text.empty());
+    const auto response = nlohmann::json::parse(response_text);
+    ASSERT_TRUE(response.is_array());
+    ASSERT_EQ(response.size(), 1);
+    EXPECT_EQ(response[0],
+              create_json_rpc_response(types::json_rpc_api::ErrorResObj{RPCDataTypes::ResponseErrorEnum::NoError}, 1));
+    EXPECT_FALSE(RequestHandlerDummy::last_reinit_configuration.state_transition.has_value());
+    EXPECT_FALSE(RequestHandlerDummy::last_reinit_configuration.duration.has_value());
 }
 
 // Test: Connect to WebSocket server and send invalid request
