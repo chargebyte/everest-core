@@ -69,6 +69,9 @@ void SessionInfo::update_state(const types::evse_manager::SessionEvent& session_
         case Event::StoppingCharging:
             this->ext.state = EvseStateEnum::FinishedEV;
             break;
+        case Event::Reinit:
+            this->ext.state = EvseStateEnum::Reinit;
+            break;
         case Event::TransactionFinished: {
             this->handle_transaction_finished(session_event);
             break;
