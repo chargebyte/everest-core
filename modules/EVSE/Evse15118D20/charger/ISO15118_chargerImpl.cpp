@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
 #include "ISO15118_chargerImpl.hpp"
+#include "supported_protocol_policy.hpp"
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
@@ -1648,9 +1649,9 @@ void ISO15118_chargerImpl::handle_set_charging_parameters(types::iso15118::Setup
 
 void ISO15118_chargerImpl::handle_session_setup(std::vector<types::iso15118::PaymentOption>& payment_options,
                                                 bool& supported_certificate_service,
-                                                bool& central_contract_validation_allowed,
-                                                [[maybe_unused]] bool& fake_dc_enabled) {
+                                                bool& central_contract_validation_allowed, bool& fake_dc_enabled) {
     std::scoped_lock lock(GEL);
+    fake_dc_requested = fake_dc_enabled;
 
     std::vector<dt::Authorization> auth_services;
 
@@ -1679,6 +1680,8 @@ void ISO15118_chargerImpl::handle_session_setup(std::vector<types::iso15118::Pay
         controller->update_authorization_services(auth_services, supported_certificate_service);
         controller->update_iso2_pnc_config(contract_offered, central_contract_validation_allowed);
     }
+
+    apply_supported_protocols();
 
     setup_steps_done.set(SetupStep::AUTH_SETUP);
 }
@@ -1977,43 +1980,57 @@ bool ISO15118_chargerImpl::handle_update_supported_app_protocols(
 }
 
 void ISO15118_chargerImpl::apply_supported_protocols() {
-    // ready() builds the offer only after the TLS chain lookup, while EvseManager's first
-    // update_energy_transfer_modes may already be handled on another thread. Until the offer exists
-    // there is nothing to filter; ready() applies it once built.
+    const SupportedProtocolPolicyOptions options{fake_dc_requested, ac_energy_transfer_mode,
+                                                 mod->config.supported_ISO15118_2, mod->config.supported_DIN70121,
+                                                 mod->config.tls_negotiation_strategy == "ENFORCE_TLS"};
+    auto policy = compute_supported_protocols(configured_protocol_offer, setup_config.supported_protocols, options);
+    if (fake_dc_requested and not policy.fake_dc_protocol_available) {
+        EVLOG_warning << "Fake-DC was requested, but neither ISO 15118-2 nor DIN SPEC 70121 is usable; "
+                         "refusing to fall back to ISO 15118-20";
+    }
+    setup_config.fake_dc_enabled = fake_dc_requested;
+
+    // ready() builds the offer only after the TLS chain lookup, while EvseManager may deliver its first energy-mode
+    // update concurrently. Filter the setup snapshot as well, so an early session cannot negotiate ISO 15118-20 before
+    // the offer exists.
     if (configured_protocol_offer.empty()) {
+        if (fake_dc_requested) {
+            setup_config.supported_protocols = std::move(policy.protocols);
+            if (controller) {
+                controller->update_fake_dc_config(fake_dc_requested, setup_config.supported_protocols);
+            }
+        }
         return;
     }
 
-    auto offered = configured_protocol_offer;
-
-    // DIN SPEC 70121 is DC only, so it must not be offered on an AC charger -- an EV picking it would only
-    // run into FAILED_WrongEnergyTransferType at ChargeParameterDiscovery. EvseV2G does the same
-    // (EvseV2G/charger/ISO15118_chargerImpl.cpp handle_update_energy_transfer_modes).
-    bool din_removed{false};
-    if (ac_energy_transfer_mode) {
-        const auto din = std::find(offered.begin(), offered.end(), iso15118::ProtocolId::DIN70121);
-        if (din != offered.end()) {
-            offered.erase(din);
-            din_removed = true;
-        }
-    }
+    auto offered = std::move(policy.protocols);
 
     if (offered == setup_config.supported_protocols) {
         // Nothing changed; stay quiet (the energy transfer modes are updated during every session setup).
+        if (controller) {
+            controller->update_fake_dc_config(fake_dc_requested, offered);
+        }
         return;
     }
 
-    if (din_removed) {
+    if (policy.din_removed) {
         EVLOG_warning << "Removed DIN SPEC 70121 from the list of supported protocols as AC is enabled";
     }
-    if (din_removed and offered.empty()) {
+    if (policy.din_removed_for_tls) {
+        EVLOG_warning << "Removed DIN SPEC 70121 from the list of supported protocols because TLS is enforced";
+    }
+    if (policy.din_removed and offered.empty() and not fake_dc_requested) {
         EVLOG_error << "No protocol left to offer: DIN SPEC 70121 is the only configured protocol but the "
                        "charger offers AC energy transfer. Every SupportedAppProtocol handshake will fail";
+    }
+    if (fake_dc_requested and not policy.fake_dc_protocol_available and offered.empty()) {
+        EVLOG_error << "No usable DIN SPEC 70121 or ISO 15118-2 protocol remains while Fake-DC is requested; "
+                       "the ISO 15118-20 fallback is disabled";
     }
 
     setup_config.supported_protocols = offered;
     if (controller) {
-        controller->update_supported_protocols(offered);
+        controller->update_fake_dc_config(fake_dc_requested, offered);
     }
 }
 
