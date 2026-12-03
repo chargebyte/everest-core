@@ -66,6 +66,7 @@ python3 everest-json-rpc-websocket-client.py
 | `1.0.0`     | `1.0.0`                     | Initial stable version   |
 | `1.0.0`     | `1.1.0`                     | Minor API enum changes   |
 | `1.0.0`     | `1.2.0`                     | Session reinitialization |
+| `1.0.0`     | `1.3.0`                     | Runtime AC session configuration methods |
 
 ---
 
