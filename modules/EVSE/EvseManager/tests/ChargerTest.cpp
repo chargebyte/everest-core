@@ -5,8 +5,11 @@
 #include <gtest/gtest.h>
 
 #include <Charger.hpp>
+#include <FakeDcAttempt.hpp>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace module {
 std::vector<std::string> observed_cp_state_commands;
@@ -163,6 +166,317 @@ TEST_F(ChargerTest, EnableDisableSourceInit) {
     EXPECT_EQ(charger->current_state(), Charger::EvseState::Idle);
 }
 
+TEST_F(ChargerTest, AcWithSocTimeoutStartsOnDemandAndCanBeCancelled) {
+    auto& context = charger->get_shared_context();
+    context.ac_with_soc_timeout = true;
+
+    const auto first_generation = charger->start_ac_with_soc_timeout();
+    ASSERT_TRUE(context.ac_with_soc_deadline.has_value());
+    EXPECT_GE(context.ac_with_soc_deadline.value(), std::chrono::steady_clock::now() + std::chrono::seconds(59));
+    EXPECT_LE(context.ac_with_soc_deadline.value(), std::chrono::steady_clock::now() + std::chrono::seconds(60));
+
+    charger->cancel_ac_with_soc_timeout();
+    EXPECT_FALSE(context.ac_with_soc_deadline.has_value());
+    EXPECT_NE(charger->start_ac_with_soc_timeout(), first_generation);
+}
+
+TEST_F(ChargerTest, FakeDcAttemptStartsTimeoutBeforeProtocolSelection) {
+    auto& context = charger->get_shared_context();
+    context.ac_with_soc_timeout = true;
+
+    bool attempt_consumed = false;
+    std::atomic_bool attempt_active{false};
+    std::uint64_t attempt_generation = 0;
+    std::atomic_bool soc_received{false};
+    std::atomic_bool timeout_stop_requested{false};
+    std::atomic<std::uint64_t> timeout_generation{0};
+    int timeout_start_count = 0;
+
+    const auto start_timeout = [this, &timeout_start_count] {
+        ++timeout_start_count;
+        return charger->start_ac_with_soc_timeout();
+    };
+
+    EXPECT_TRUE(detail::begin_fake_dc_attempt_on_dlink_ready(true, true, attempt_consumed, attempt_active,
+                                                             attempt_generation, soc_received, timeout_stop_requested,
+                                                             timeout_generation, start_timeout));
+
+    EXPECT_TRUE(attempt_consumed);
+    EXPECT_TRUE(attempt_active);
+    EXPECT_EQ(attempt_generation, 1);
+    EXPECT_FALSE(soc_received);
+    EXPECT_FALSE(timeout_stop_requested);
+    EXPECT_EQ(timeout_start_count, 1);
+    ASSERT_TRUE(context.ac_with_soc_deadline.has_value());
+    EXPECT_GE(context.ac_with_soc_deadline.value(), std::chrono::steady_clock::now() + std::chrono::seconds(59));
+    EXPECT_LE(context.ac_with_soc_deadline.value(), std::chrono::steady_clock::now() + std::chrono::seconds(60));
+
+    EXPECT_FALSE(detail::begin_fake_dc_attempt(attempt_consumed, attempt_active, attempt_generation, soc_received,
+                                               timeout_stop_requested, timeout_generation, start_timeout));
+    EXPECT_EQ(timeout_start_count, 1);
+}
+
+TEST_F(ChargerTest, FakeDcAttemptIsConsumedAfterSlacRetriesWithoutAnActiveLink) {
+    EXPECT_TRUE(detail::should_consume_fake_dc_after_slac_retry_exhaustion(true, false, true, true, false, false));
+    EXPECT_FALSE(detail::should_consume_fake_dc_after_slac_retry_exhaustion(true, false, false, true, false, false));
+    EXPECT_FALSE(detail::should_consume_fake_dc_after_slac_retry_exhaustion(true, false, true, false, false, false));
+    EXPECT_FALSE(detail::should_consume_fake_dc_after_slac_retry_exhaustion(true, false, true, true, true, false));
+    EXPECT_FALSE(detail::should_consume_fake_dc_after_slac_retry_exhaustion(true, false, true, true, false, true));
+    EXPECT_FALSE(detail::should_consume_fake_dc_after_slac_retry_exhaustion(true, true, true, true, false, false));
+}
+
+TEST_F(ChargerTest, HlcPauseAllowsProtocolSelectionForResumeOnlyOnActiveOrdinaryLink) {
+    EXPECT_TRUE(detail::expect_protocol_selection_after_pause(true, false, false, false));
+    EXPECT_FALSE(detail::expect_protocol_selection_after_pause(false, false, false, false));
+    EXPECT_FALSE(detail::expect_protocol_selection_after_pause(true, true, false, false));
+    EXPECT_FALSE(detail::expect_protocol_selection_after_pause(true, false, true, false));
+    EXPECT_FALSE(detail::expect_protocol_selection_after_pause(true, false, false, true));
+}
+
+TEST_F(ChargerTest, FakeDcUsesDcSignalingRulesWithAcHardwareMode) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_hlc_enabled = true;
+    setup.ac_hlc_use_5percent = false;
+    setup.ac_enforce_hlc = false;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::WaitingForAuthentication);
+    auto& context = charger->get_shared_context();
+    context.max_current_cable = 32.0f;
+
+    charger->run_state_machine();
+
+    EXPECT_TRUE(charger->get_hlc_use_5percent_current_session());
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::PrepareCharging);
+}
+
+TEST_F(ChargerTest, FakeDcKeepsFivePercentForPncWithAcHardwareMode) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_hlc_enabled = true;
+    setup.ac_hlc_use_5percent = false;
+    setup.ac_enforce_hlc = false;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::WaitingForAuthentication);
+    auto& context = charger->get_shared_context();
+    context.authorized_pnc = true;
+    context.max_current_cable = 32.0f;
+
+    charger->run_state_machine();
+
+    EXPECT_TRUE(charger->get_hlc_use_5percent_current_session());
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::PrepareCharging);
+}
+
+TEST_F(ChargerTest, FakeDcFallsBackAfterSlacRetryLimitWithoutSelectedProtocol) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_hlc_enabled = true;
+    setup.ac_hlc_use_5percent = false;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::WaitingForAuthentication);
+    auto& context = charger->get_shared_context();
+    context.max_current_cable = 32.0f;
+    charger->get_internal_context().slac_retries_exhausted = true;
+
+    charger->run_state_machine();
+
+    EXPECT_FALSE(charger->get_hlc_use_5percent_current_session());
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::PrepareCharging);
+}
+
+TEST_F(ChargerTest, ExplicitFakeDcReinitResetsSlacRetryState) {
+    charger->get_internal_context().slac_retries = 2;
+    charger->get_internal_context().slac_retries_exhausted = true;
+
+    charger->reset_slac_retry_state();
+
+    EXPECT_EQ(charger->get_internal_context().slac_retries, 0);
+    EXPECT_FALSE(charger->has_slac_retries_exhausted());
+}
+
+TEST_F(ChargerTest, FakeDcErrorSequenceIgnoresAcSlacRetryLimit) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_hlc_enabled = true;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::PrepareCharging);
+    charger->notify_hlc_session_started_by_ev(true);
+    auto& context = charger->get_shared_context();
+    context.max_current_cable = 32.0f;
+    charger->get_hlc_use_5percent_current_session() = true;
+    charger->get_internal_context().slac_retries = 100;
+
+    charger->request_error_sequence();
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::T_step_EF);
+    EXPECT_GT(charger->get_internal_context().t_step_EF_return_pwm, 0.0f);
+    EXPECT_FALSE(charger->get_internal_context().slac_retries_exhausted);
+}
+
+TEST_F(ChargerTest, SlacRetryExhaustionSignalsOnlyOnce) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_hlc_enabled = true;
+    setup.ac_with_soc_timeout = true;
+    setup.ac_limit_slac_init_retries = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::WaitingForAuthentication);
+    charger->get_hlc_use_5percent_current_session() = true;
+    charger->get_internal_context().slac_retries = 2;
+
+    int exhausted_signals = 0;
+    charger->signal_slac_retries_exhausted.connect([&] { ++exhausted_signals; });
+
+    charger->request_error_sequence();
+    charger->request_error_sequence();
+
+    EXPECT_EQ(exhausted_signals, 1);
+    EXPECT_TRUE(charger->get_internal_context().slac_retries_exhausted);
+}
+
+TEST_F(ChargerTest, SlacRetryExhaustionIsNotLimitedDuringFakeDcLink) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_hlc_enabled = true;
+    setup.ac_with_soc_timeout = true;
+    setup.ac_limit_slac_init_retries = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::WaitingForAuthentication);
+    charger->get_hlc_use_5percent_current_session() = true;
+    charger->get_internal_context().slac_retries = 2;
+    charger->get_internal_context().fake_dc_hlc_link_active = true;
+
+    int exhausted_signals = 0;
+    charger->signal_slac_retries_exhausted.connect([&] { ++exhausted_signals; });
+
+    charger->request_error_sequence();
+
+    EXPECT_EQ(exhausted_signals, 0);
+    EXPECT_FALSE(charger->get_internal_context().slac_retries_exhausted);
+}
+
+TEST_F(ChargerTest, FakeDcDoesNotUseAcLegacyWakeup) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_hlc_enabled = true;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::PrepareCharging);
+    auto& context = charger->get_shared_context();
+    context.max_current_cable = 32.0f;
+    context.dlink_established = false;
+    charger->get_hlc_use_5percent_current_session() = true;
+    auto& internal = charger->get_internal_context();
+    internal.current_state_started = std::chrono::system_clock::now() - std::chrono::minutes(1);
+
+    charger->run_state_machine();
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::PrepareCharging);
+    EXPECT_FALSE(context.legacy_wakeup_done);
+}
+
+TEST_F(ChargerTest, DisabledFakeDcAttemptDoesNotStartTimeout) {
+    bool attempt_consumed = false;
+    std::atomic_bool attempt_active{false};
+    std::uint64_t attempt_generation = 0;
+    std::atomic_bool soc_received{false};
+    std::atomic_bool timeout_stop_requested{false};
+    std::atomic<std::uint64_t> timeout_generation{0};
+    int timeout_start_count = 0;
+
+    EXPECT_FALSE(detail::begin_fake_dc_attempt_on_dlink_ready(true, false, attempt_consumed, attempt_active,
+                                                              attempt_generation, soc_received, timeout_stop_requested,
+                                                              timeout_generation, [&timeout_start_count] {
+                                                                  ++timeout_start_count;
+                                                                  return std::uint64_t{1};
+                                                              }));
+    EXPECT_FALSE(attempt_active);
+    EXPECT_EQ(timeout_start_count, 0);
+}
+
+TEST_F(ChargerTest, FakeDcFallbackTerminatesSlacWhenNoHlcLinkWasSelected) {
+    EXPECT_TRUE(detail::should_terminate_fake_dc_slac_link(false, false, false));
+    EXPECT_FALSE(detail::should_terminate_fake_dc_slac_link(false, true, false));
+    EXPECT_FALSE(detail::should_terminate_fake_dc_slac_link(true, false, false));
+    EXPECT_FALSE(detail::should_terminate_fake_dc_slac_link(false, false, true));
+}
+
+TEST_F(ChargerTest, FakeDcLinkLossStartsFallbackBeforeChargerAndSlacTeardown) {
+    std::vector<std::string> calls;
+    detail::handle_fake_dc_link_loss(
+        true, [&] { calls.emplace_back("fake_dc_fallback"); }, [&] { calls.emplace_back("charger_link_loss"); },
+        [&] { calls.emplace_back("slac_link_loss"); });
+
+    EXPECT_EQ(calls, (std::vector<std::string>{"fake_dc_fallback", "charger_link_loss", "slac_link_loss"}));
+
+    calls.clear();
+    detail::handle_fake_dc_link_loss(
+        false, [&] { calls.emplace_back("fake_dc_fallback"); }, [&] { calls.emplace_back("charger_link_loss"); },
+        [&] { calls.emplace_back("slac_link_loss"); });
+
+    EXPECT_EQ(calls, (std::vector<std::string>{"charger_link_loss", "slac_link_loss"}));
+}
+
+TEST_F(ChargerTest, RejectedFakeDcReinitAppliesBasicAcOnlyAfterSlacUnmatched) {
+    int basic_ac_apply_count = 0;
+    const auto apply_basic_ac = [&] { ++basic_ac_apply_count; };
+
+    EXPECT_FALSE(detail::apply_basic_ac_after_rejected_fake_dc_reinit(false, true, true, apply_basic_ac));
+    EXPECT_FALSE(detail::apply_basic_ac_after_rejected_fake_dc_reinit(true, false, true, apply_basic_ac));
+    EXPECT_FALSE(detail::apply_basic_ac_after_rejected_fake_dc_reinit(true, true, false, apply_basic_ac));
+    EXPECT_EQ(basic_ac_apply_count, 0);
+
+    EXPECT_TRUE(detail::apply_basic_ac_after_rejected_fake_dc_reinit(true, true, true, apply_basic_ac));
+    EXPECT_EQ(basic_ac_apply_count, 1);
+}
+
+TEST_F(ChargerTest, FakeDcTimeoutCanBeClaimedOnlyOnceForAnActiveAttempt) {
+    std::atomic_bool fake_dc_enabled{true};
+    std::atomic_bool attempt_active{true};
+    std::atomic_bool soc_received{false};
+    std::atomic_bool timeout_stop_requested{false};
+    std::atomic<std::uint64_t> timeout_generation{17};
+
+    EXPECT_TRUE(detail::claim_fake_dc_timeout(fake_dc_enabled, attempt_active, soc_received, timeout_stop_requested,
+                                              timeout_generation, 17));
+    EXPECT_EQ(timeout_generation, 0);
+    EXPECT_TRUE(timeout_stop_requested);
+    EXPECT_FALSE(detail::claim_fake_dc_timeout(fake_dc_enabled, attempt_active, soc_received, timeout_stop_requested,
+                                               timeout_generation, 17));
+
+    timeout_generation = 18;
+    EXPECT_FALSE(detail::claim_fake_dc_timeout(fake_dc_enabled, attempt_active, soc_received, timeout_stop_requested,
+                                               timeout_generation, 17));
+    EXPECT_EQ(timeout_generation, 18);
+}
+
+TEST_F(ChargerTest, AcWithSocTimeoutEmitsOnceAfterReleasingStateLock) {
+    auto& context = charger->get_shared_context();
+    context.ac_with_soc_timeout = true;
+    context.ac_with_soc_timeout_generation = 23;
+    context.ac_with_soc_deadline = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+
+    int timeout_count = 0;
+    std::uint64_t notified_generation = 0;
+    charger->signal_ac_with_soc_timeout.connect([&](std::uint64_t generation) {
+        charger->get_current_state();
+        notified_generation = generation;
+        ++timeout_count;
+    });
+
+    charger->check_ac_with_soc_timeout();
+    charger->check_ac_with_soc_timeout();
+
+    EXPECT_EQ(timeout_count, 1);
+    EXPECT_EQ(notified_generation, 23);
+    EXPECT_FALSE(context.ac_with_soc_deadline.has_value());
+}
+
 TEST_F(ChargerTest, ReinitRejectsDisconnectedSessionAndUnsupportedCpStateE) {
     const ReinitConfiguration state_e{ReinitStateEnum::CPStateE, 100};
     const ReinitConfiguration state_x1{ReinitStateEnum::CPStateX1, 100};
@@ -198,6 +512,11 @@ TEST_F(ChargerTest, ReinitAllowsConnectedFinishedSessionWithoutTransaction) {
     const ReinitConfiguration configuration{ReinitStateEnum::CPStateX1, 0};
     EXPECT_TRUE(charger->start_reinit(configuration));
     EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+
+    charger->run_state_machine();
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+    EXPECT_EQ(last_event, SessionEventEnum::Reinit);
 
     charger->run_state_machine();
 
@@ -254,6 +573,329 @@ TEST_F(ChargerTest, ReinitUsesDefaultsForEmptyAndPartialConfiguration) {
     EXPECT_TRUE(charger->start_reinit(partial_configuration));
     EXPECT_EQ(charger->get_shared_context().reinit_configuration.state_transition, ReinitStateEnum::CPStateE);
     EXPECT_EQ(charger->get_shared_context().reinit_configuration.duration, 100);
+}
+
+TEST_F(ChargerTest, ReinitCanHoldZeroDurationUntilReadyNotification) {
+    charger->configure_reinit(Charger::ChargeMode::AC, 0);
+    auto& context = charger->get_shared_context();
+    context.current_state = Charger::EvseState::Finished;
+    context.connector_enabled = true;
+    context.flag_ev_plugged_in = true;
+    context.flag_transaction_active = false;
+    context.flag_authorized = false;
+
+    ASSERT_TRUE(charger->start_reinit({ReinitStateEnum::CPStateX1, 0}, true));
+    charger->run_state_machine();
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+    EXPECT_TRUE(charger->get_internal_context().reinit_ready_notification_pending);
+
+    charger->get_internal_context().reinit_ready_notification_pending = false;
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::WaitingForAuthentication);
+}
+
+TEST_F(ChargerTest, OrdinaryZeroDurationReinitWaitsUntilNextStateMachinePass) {
+    charger->configure_reinit(Charger::ChargeMode::AC, 0);
+    auto& context = charger->get_shared_context();
+    context.current_state = Charger::EvseState::Finished;
+    context.connector_enabled = true;
+    context.flag_ev_plugged_in = true;
+    context.flag_transaction_active = false;
+    context.flag_authorized = false;
+
+    ASSERT_TRUE(charger->start_reinit({ReinitStateEnum::CPStateF, 0}));
+    charger->run_state_machine();
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+    EXPECT_EQ(observed_cp_state_commands, (std::vector<std::string>{"F"}));
+
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::WaitingForAuthentication);
+    EXPECT_EQ(observed_cp_state_commands, (std::vector<std::string>{"F", "X1"}));
+}
+
+TEST_F(ChargerTest, FakeDcReinitUsesRuntimeConfigurationAndWaitsForHlcAndContactor) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    setup.reinit_method = ReinitStateEnum::CPStateF;
+    setup.reinit_duration_ms = 3000;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::Charging);
+    charger->set_matching_started(true);
+    charger->set_slac_matched(true);
+    auto& context = charger->get_shared_context();
+    context.contactor_open = false;
+
+    int hlc_stop_calls = 0;
+    int slac_reset_calls = 0;
+    charger->signal_hlc_stop_charging.connect([&] { ++hlc_stop_calls; });
+    charger->signal_slac_reset.connect([&] { ++slac_reset_calls; });
+    ASSERT_TRUE(charger->start_fake_dc_reinit(true));
+    EXPECT_EQ(context.reinit_configuration.state_transition, ReinitStateEnum::CPStateF);
+    EXPECT_EQ(context.reinit_configuration.duration, 3000);
+    charger->run_state_machine();
+    EXPECT_EQ(hlc_stop_calls, 1);
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+
+    charger->dlink_terminate();
+    charger->set_matching_started(false);
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    context.contactor_open = true;
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    charger->set_slac_matched(false);
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    charger->get_internal_context().current_state_started = std::chrono::system_clock::now() - std::chrono::minutes(2);
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    EXPECT_EQ(slac_reset_calls, 1);
+    EXPECT_TRUE(observed_cp_state_commands.empty());
+    charger->set_slac_unmatched(true);
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+    EXPECT_EQ(observed_cp_state_commands, (std::vector<std::string>{"F"}));
+}
+
+TEST_F(ChargerTest, FakeDcReinitRequestsHlcStopWhenAlreadyStopping) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::StoppingCharging);
+    int stop_calls = 0;
+    charger->signal_hlc_stop_charging.connect([&] { ++stop_calls; });
+
+    EXPECT_TRUE(charger->start_fake_dc_reinit(true));
+
+    EXPECT_EQ(stop_calls, 1);
+    EXPECT_EQ(charger->get_shared_context().stopping_charging_target_state, Charger::EvseState::Reinit);
+}
+
+TEST_F(ChargerTest, FakeDcExternalStopRequestsHlcStopBeforePowerDelivery) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::StoppingCharging);
+    charger->notify_hlc_session_started_by_ev(true);
+    int stop_calls = 0;
+    charger->signal_hlc_stop_charging.connect([&] { ++stop_calls; });
+
+    charger->run_state_machine();
+
+    EXPECT_EQ(stop_calls, 1);
+    EXPECT_TRUE(charger->get_internal_context().fake_dc_hlc_link_active);
+}
+
+TEST_F(ChargerTest, ExplicitReinitWaitsForFakeDcSessionStopBeforeResettingSlac) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::PrepareCharging);
+    auto& context = charger->get_shared_context();
+    context.matching_started = true;
+    context.contactor_open = true;
+    charger->notify_hlc_session_started_by_ev(true);
+
+    int stop_calls = 0;
+    int slac_reset_calls = 0;
+    charger->signal_hlc_stop_charging.connect([&] { ++stop_calls; });
+    charger->signal_slac_reset.connect([&] { ++slac_reset_calls; });
+
+    ASSERT_TRUE(charger->start_reinit({ReinitStateEnum::CPStateF, 100}));
+    charger->run_state_machine();
+
+    EXPECT_EQ(stop_calls, 1);
+    EXPECT_EQ(slac_reset_calls, 0);
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+
+    charger->notify_session_stop_res_sent(types::iso15118::SessionStopAction::Terminate);
+    EXPECT_TRUE(charger->get_internal_context().session_stop_pwm_off_deadline.has_value());
+    charger->get_internal_context().session_stop_pwm_off_deadline =
+        std::chrono::steady_clock::now() - std::chrono::milliseconds(1);
+    charger->run_state_machine();
+
+    EXPECT_EQ(slac_reset_calls, 1);
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+}
+
+TEST_F(ChargerTest, FakeDcSessionStopArmsRetainTimerBeforePowerDelivery) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::WaitingForAuthentication);
+    charger->notify_hlc_session_started_by_ev(true);
+
+    charger->notify_session_stop_res_sent(types::iso15118::SessionStopAction::Terminate);
+
+    EXPECT_EQ(charger->get_shared_context().hlc_charging_terminate_pause, Charger::HlcTerminatePause::Terminate);
+    EXPECT_TRUE(charger->get_internal_context().session_stop_pwm_off_deadline.has_value());
+}
+
+TEST_F(ChargerTest, FakeDcDlinkErrorKeepsConfiguredFallbackReinitActive) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    setup.reinit_method = ReinitStateEnum::CPStateF;
+    setup.reinit_duration_ms = 3000;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::Charging);
+    auto& context = charger->get_shared_context();
+    context.contactor_open = true;
+
+    ASSERT_TRUE(charger->start_fake_dc_reinit(true));
+    ASSERT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    ASSERT_EQ(context.stopping_charging_target_state, Charger::EvseState::Reinit);
+    int hlc_stop_calls = 0;
+    charger->signal_hlc_stop_charging.connect([&] { ++hlc_stop_calls; });
+
+    charger->dlink_error();
+    charger->run_state_machine();
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    EXPECT_EQ(context.stopping_charging_target_state, Charger::EvseState::Reinit);
+    EXPECT_EQ(context.reinit_configuration.state_transition, ReinitStateEnum::CPStateF);
+    EXPECT_EQ(context.reinit_configuration.duration, 3000);
+    EXPECT_FALSE(context.hlc_charging_active);
+    EXPECT_TRUE(charger->get_internal_context().fake_dc_reinit);
+    EXPECT_EQ(hlc_stop_calls, 0);
+    EXPECT_TRUE(observed_cp_state_commands.empty());
+}
+
+TEST_F(ChargerTest, FakeDcReinitWithoutHlcLinkDoesNotSendStopOrCpTransitionEarly) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    setup.reinit_method = ReinitStateEnum::CPStateF;
+    setup.reinit_duration_ms = 3000;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::Charging);
+    auto& context = charger->get_shared_context();
+    context.contactor_open = true;
+    int hlc_stop_calls = 0;
+    charger->signal_hlc_stop_charging.connect([&] { ++hlc_stop_calls; });
+
+    ASSERT_TRUE(charger->start_fake_dc_reinit(false));
+    charger->run_state_machine();
+
+    EXPECT_FALSE(context.hlc_charging_active);
+    EXPECT_EQ(hlc_stop_calls, 0);
+    EXPECT_TRUE(observed_cp_state_commands.empty());
+}
+
+TEST_F(ChargerTest, FakeDcReinitWithoutSlacMatchingDoesNotWaitForUnmatchedEvent) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    setup.reinit_method = ReinitStateEnum::CPStateX1;
+    setup.reinit_duration_ms = 0;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::Charging);
+    auto& context = charger->get_shared_context();
+    context.contactor_open = true;
+    context.matching_started = false;
+    context.slac_matched = false;
+    charger->get_internal_context().slac_retries_exhausted = true;
+
+    ASSERT_TRUE(charger->start_fake_dc_reinit(false));
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+}
+
+TEST_F(ChargerTest, RejectedFakeDcReinitPreservesHlcState) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.reinit_method = ReinitStateEnum::CPStateE;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::PrepareCharging);
+    charger->set_hlc_charging_active();
+    charger->set_supports_cp_state_E(false);
+    auto& context = charger->get_shared_context();
+    auto& internal = charger->get_internal_context();
+    context.hlc_charging_terminate_pause = Charger::HlcTerminatePause::Unknown;
+    internal.stopping_hlc_stop_requested = false;
+
+    EXPECT_FALSE(charger->start_fake_dc_reinit(false));
+    EXPECT_TRUE(context.hlc_charging_active);
+    EXPECT_EQ(context.hlc_charging_terminate_pause, Charger::HlcTerminatePause::Unknown);
+    EXPECT_FALSE(internal.stopping_hlc_stop_requested);
+}
+
+TEST_F(ChargerTest, FakeDcDlinkTerminateKeepsFallbackReinitInsteadOfSetupRecovery) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    setup.reinit_method = ReinitStateEnum::CPStateF;
+    setup.reinit_duration_ms = 3000;
+    charger->setup(setup);
+    charger->set_active_ac_session(Charger::EvseState::PrepareCharging);
+    auto& context = charger->get_shared_context();
+    context.contactor_open = true;
+    int slac_reset_calls = 0;
+    int hlc_stop_calls = 0;
+    charger->signal_slac_reset.connect([&] { ++slac_reset_calls; });
+    charger->signal_hlc_stop_charging.connect([&] { ++hlc_stop_calls; });
+
+    ASSERT_TRUE(charger->start_fake_dc_reinit(true));
+    ASSERT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    EXPECT_FALSE(charger->dlink_terminate());
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::StoppingCharging);
+    EXPECT_EQ(context.stopping_charging_target_state, Charger::EvseState::Reinit);
+    EXPECT_TRUE(charger->get_internal_context().fake_dc_reinit);
+    EXPECT_EQ(slac_reset_calls, 0);
+    EXPECT_EQ(hlc_stop_calls, 0);
+    EXPECT_TRUE(observed_cp_state_commands.empty());
+
+    charger->set_slac_unmatched(true);
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+}
+
+TEST_F(ChargerTest, FakeDcReinitUsesUpdatedRuntimeConfiguration) {
+    Charger::SetupConfig setup;
+    setup.charge_mode = Charger::ChargeMode::AC;
+    setup.ac_with_soc_timeout = true;
+    setup.reinit_method = ReinitStateEnum::CPStateF;
+    setup.reinit_duration_ms = 3000;
+    charger->setup(setup);
+    setup.reinit_method = ReinitStateEnum::CPStateX1;
+    setup.reinit_duration_ms = 0;
+    charger->update_runtime_session_configuration(setup);
+    charger->set_active_ac_session(Charger::EvseState::Charging);
+
+    ASSERT_TRUE(charger->start_fake_dc_reinit(false));
+    EXPECT_EQ(charger->get_shared_context().reinit_configuration.state_transition, ReinitStateEnum::CPStateX1);
+    EXPECT_EQ(charger->get_shared_context().reinit_configuration.duration, 0);
+}
+
+TEST_F(ChargerTest, FakeDcReinitWithZeroDurationWaitsForReadyNotification) {
+    charger->configure_reinit(Charger::ChargeMode::AC, 0);
+    auto& context = charger->get_shared_context();
+    context.current_state = Charger::EvseState::Reinit;
+    context.flag_ev_plugged_in = true;
+    context.reinit_configuration = {ReinitStateEnum::CPStateX1, 0};
+    auto& internal = charger->get_internal_context();
+    internal.last_state_detect_state_change = Charger::EvseState::Reinit;
+    internal.fake_dc_reinit = true;
+    internal.reinit_ready_notification_pending = true;
+    internal.reinit_ready_hold = true;
+    internal.reinit_deadline = std::chrono::steady_clock::now();
+
+    charger->run_state_machine();
+
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
+    EXPECT_TRUE(internal.reinit_ready_notification_pending);
+
+    internal.reinit_ready_notification_pending = false;
+    charger->run_state_machine();
+    EXPECT_EQ(charger->current_state(), Charger::EvseState::WaitingForAuthentication);
 }
 
 TEST_F(ChargerTest, DcReinitFromPrepareChargingWaitsForOpenContactorAndStoppedHlc) {
@@ -380,8 +1022,6 @@ TEST_F(ChargerTest, ReinitRetargetingDynamicPauseCancelsPendingPauseRequest) {
 }
 
 TEST_F(ChargerTest, ReinitFromEvsePausedHlcRequestsStopInsteadOfPause) {
-    std::vector<SessionEventEnum> events;
-    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     charger->configure_reinit(Charger::ChargeMode::AC, 100);
     charger->set_active_ac_session(Charger::EvseState::ChargingPausedEVSE);
     auto& context = charger->get_shared_context();
@@ -389,6 +1029,8 @@ TEST_F(ChargerTest, ReinitFromEvsePausedHlcRequestsStopInsteadOfPause) {
     context.hlc_d20_active = true;
     context.flag_paused_by_evse = true;
     context.contactor_open = true;
+    std::vector<SessionEventEnum> events;
+    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     int stop_calls = 0;
     int pause_calls = 0;
     charger->signal_hlc_stop_charging.connect([&] { stop_calls++; });
@@ -679,7 +1321,8 @@ TEST_F(ChargerTest, DcCpStateX1ReinitRestartsSlacAfterStopAndContactorOpen) {
     EXPECT_EQ(slac_reset_calls, 0);
     EXPECT_EQ(charger->current_state(), Charger::EvseState::Reinit);
 
-    charger->get_internal_context().current_state_started -= std::chrono::seconds(1);
+    ASSERT_TRUE(charger->get_internal_context().reinit_deadline.has_value());
+    charger->get_internal_context().reinit_deadline.value() -= std::chrono::seconds(1);
     charger->run_state_machine();
     EXPECT_EQ(slac_start_calls, 1);
     EXPECT_EQ(last_event, SessionEventEnum::AuthRequired);
@@ -719,6 +1362,8 @@ TEST_F(ChargerTest, DcReinitResetsAndWaitsForStaleSlacMatch) {
 
 TEST_F(ChargerTest, AcCpStateX1ReinitRestartsSlacNegotiation) {
     int slac_start_calls = 0;
+    std::vector<SessionEventEnum> events;
+    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     charger->signal_slac_start.connect([&] { slac_start_calls++; });
     charger->set_active_ac_session(Charger::EvseState::Charging);
 
@@ -728,15 +1373,23 @@ TEST_F(ChargerTest, AcCpStateX1ReinitRestartsSlacNegotiation) {
     EXPECT_TRUE(charger->start_reinit(configuration));
     charger->run_state_machine();
 
+    EXPECT_EQ(slac_start_calls, 0);
+    EXPECT_EQ(events, (std::vector<SessionEventEnum>{SessionEventEnum::Reinit}));
+    EXPECT_EQ(last_event, SessionEventEnum::Reinit);
+
+    charger->run_state_machine();
+
     EXPECT_EQ(slac_start_calls, 1);
     EXPECT_EQ(last_event, SessionEventEnum::AuthRequired);
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.front(), SessionEventEnum::Reinit);
 }
 
 TEST_F(ChargerTest, ReinitUsesStoppingChargingForHlcTermination) {
-    std::vector<SessionEventEnum> events;
-    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     int hlc_stop_calls = 0;
     int hlc_pause_calls = 0;
+    std::vector<SessionEventEnum> events;
+    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     charger->signal_hlc_stop_charging.connect([&] { hlc_stop_calls++; });
     charger->signal_hlc_pause_charging.connect([&] { hlc_pause_calls++; });
     const ReinitConfiguration configuration{ReinitStateEnum::CPStateF, 100};
@@ -780,12 +1433,12 @@ TEST_F(ChargerTest, ReinitDurationUsesMonotonicClock) {
 }
 
 TEST_F(ChargerTest, ReinitContinuesAfterDlinkError) {
-    std::vector<SessionEventEnum> events;
-    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     const ReinitConfiguration configuration{ReinitStateEnum::CPStateF, 100};
     charger->set_active_ac_session(Charger::EvseState::Charging);
     charger->set_hlc_charging_active();
     charger->set_matching_started(true);
+    std::vector<SessionEventEnum> events;
+    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
 
     EXPECT_TRUE(charger->start_reinit(configuration));
     charger->run_state_machine();
@@ -1649,10 +2302,10 @@ TEST_F(ChargerDlinkErrorTest, MatchingRestartDuringActiveSession) {
 }
 
 TEST_F(ChargerDlinkErrorTest, DcLinkErrorStopsPowerBeforeReinitStopWait) {
-    std::vector<SessionEventEnum> events;
-    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     setup_hlc_session_in(Charger::EvseState::Charging);
     charger->configure_reinit(Charger::ChargeMode::DC, 100);
+    std::vector<SessionEventEnum> events;
+    charger->signal_simple_event.connect([&events](SessionEventEnum event) { events.push_back(event); });
     int dc_supply_off_calls = 0;
     int hlc_stop_calls = 0;
     charger->signal_dc_supply_off.connect([&] { ++dc_supply_off_calls; });
