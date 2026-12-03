@@ -19,7 +19,7 @@ Version history of the module:
    * - 1.1.0
      - Added new enums for AC_DER
    * - 1.2.0
-     - Added the Reinit EVSE state and reinitialization method
+     - Added the Reinit EVSE state and AC session configuration and reinitialization methods
 
 Introduction
 ------------
@@ -491,6 +491,39 @@ by EvseManager returns ``ErrorValuesNotApplied``.
      "error": "$ResponseErrorEnum"
    }
 
+EVSE.SetACSessionConfiguration
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Sets the AC session configuration for an EVSE. The three boolean fields shown below are required.
+``mac_filter`` optionally restricts the configuration to full MAC addresses or three-octet OUIs;
+an omitted or empty filter makes the configuration the default. ``reinit_configuration`` and
+``phase_switch_configuration`` are optional objects with the same ``state_transition`` and ``duration``
+properties as ``EVSE.ReinitChargingSession``. ``disable_isod2_fake_dc_after_replug`` is accepted for
+compatibility but currently has no effect.
+
+The filter accepts six or twelve hexadecimal digits after removing all ``:`` and ``-`` characters.
+For example, ``AA:BB:CC`` selects an OUI and ``AA:BB:CC:11:22:33`` selects a full MAC address.
+Separators can be omitted, mixed, or placed elsewhere; matching is case insensitive.
+Fake DC obtains the EV's state of charge before returning to AC charging. If the state of charge is
+not received within 60 seconds, the Fake DC phase ends. A phase switch uses its configured reinit
+transition to restart matching.
+
+.. code-block:: json
+
+   {
+     "evse_index": 1,
+     "ac_session_configuration": {
+       "allow_isod20": true,
+       "allow_isod2": true,
+       "allow_hlc_fake_dc": false,
+       "phase_switch_configuration": {"state_transition": "CPStateX1", "duration": 4000}
+     }
+   }
+
+The response contains ``error``: ``NoError`` on success, ``ErrorInvalidParameter`` for invalid
+configuration, ``ErrorInvalidEVSEIndex`` for an unknown EVSE, or ``ErrorValuesNotApplied`` if the
+manager rejects the configuration.
+
 Notifications
 ~~~~~~~~~~~~~
 
@@ -607,8 +640,9 @@ EVSEStateEnum
 
 The ``Reinit`` state indicates that a charging session is being temporarily reinitialized. Clients
 that strictly validate enum values must support ``Reinit`` before using version 1.2.0. It is emitted
-when an accepted reinitialization starts, including its graceful HLC stop and safety waits. If
-interrupted, the session can then proceed through its finish states.
+when an accepted reinitialization starts, including its graceful HLC stop and safety waits, for
+internal recovery and Fake DC transitions as well as RPC requests. If interrupted, the session can
+then proceed through its finish states.
 
 ConnectorTypeEnum
 ~~~~~~~~~~~~~~~~~
@@ -719,6 +753,7 @@ information can also be used by GUI applications to display the active connector
      "active_connector_index": "int",
      "error_present": "bool",
      "charge_protocol": "$ChargeProtocolEnum",
+     "ev_mac": "string", // optional, EV MAC address reported by SLAC
      "ac_charge_param": "$ACChargeParametersObj", // optional, only if AC supported
      "dc_charge_param": "$DCChargeParametersObj", // optional, only if DC supported
      "ac_charge_status": "$ACChargeStatusObj", // optional, only if AC supported
