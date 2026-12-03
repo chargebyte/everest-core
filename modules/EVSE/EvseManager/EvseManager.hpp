@@ -34,6 +34,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <ctime>
 #include <date/date.h>
 #include <date/tz.h>
@@ -44,11 +45,14 @@
 
 #include <utils/mqtt_config_service.hpp>
 
+#include "AcSessionConfigurationStore.hpp"
 #include "CarManufacturer.hpp"
 #include "Charger.hpp"
 #include "CpStateFrameEmitter.hpp"
 #include "ErrorHandling.hpp"
+#include "FakeDcAttempt.hpp"
 #include "PersistentStore.hpp"
+#include "SelectedProtocol.hpp"
 #include "SessionLog.hpp"
 #include "VarContainer.hpp"
 #include "bsp_capabilities_store.hpp"
@@ -302,8 +306,23 @@ public:
     void apply_new_target_voltage_current();
     void process_dc_ev_target_voltage_current(const types::iso15118::DcEvseMaximumLimits& hlc_limits);
 
-    std::string selected_protocol = "Unknown";
-    bool fake_dc_enabled{false};
+    void set_selected_protocol(const std::string& selected_protocol);
+    SelectedProtocol selected_protocol;
+    std::atomic_bool fake_dc_enabled{false};
+    detail::FakeDcAttempt fake_dc_attempt;
+    std::unique_ptr<AcSessionConfigurationStore> ac_session_configuration_store;
+    std::atomic_bool manager_ready{false};
+    std::atomic_bool ev_plugged_in{false};
+    std::atomic_bool basic_ac_mode_active{false};
+    std::atomic_bool basic_ac_fallback_latched{false};
+    bool mac_only_hlc_attempt_active{false};
+    std::atomic_bool fake_dc_rearm_requested{false};
+    std::atomic_bool fake_dc_fallback_pending{false};
+    std::atomic_bool fake_dc_fallback_without_reinit{false};
+    std::atomic_bool fake_dc_stop_hlc_pending{false};
+    std::atomic_bool fake_dc_terminate_slac_pending{false};
+    std::atomic_bool fake_dc_apply_basic_ac_pending{false};
+    std::atomic_bool ac_policy_reinit_pending{false};
 
     std::atomic_bool sae_bidi_active{false};
 
@@ -362,6 +381,9 @@ public:
     bool is_hlc_enabled() const {
         return hlc_enabled;
     }
+    bool
+    set_ac_charging_session_configuration(const types::evse_manager::ACChargingSessionConfiguration& configuration);
+    bool reinit_charging_session(const types::evse_manager::ReinitConfiguration& configuration);
     // ev@1fce4c5e-0ab8-41bb-90f7-14277703d2ac:v1
 
 protected:
@@ -378,6 +400,17 @@ private:
     // ev@211cfdbe-f69a-4cd6-a4ec-f8aaa3d1b6c8:v1
     // insert your private definitions here
     std::mutex powersupply_capabilities_mutex;
+    std::mutex fake_dc_mode_mutex;
+    SelectedProtocolInput selected_protocol_input;
+    void handle_selected_protocol(const std::string& protocol);
+    std::mutex ac_session_configuration_mutex;
+    std::mutex dlink_ready_mutex;
+    std::condition_variable dlink_ready_condition;
+    bool hlc_protocol_selection_pending{false};
+    std::uint64_t dlink_ready_generation{0};
+    mutable std::mutex active_ac_session_configuration_mutex;
+    std::string current_ev_mac;
+    std::optional<types::evse_manager::ACChargingSessionConfiguration> active_ac_session_configuration;
     types::power_supply_DC::Capabilities powersupply_capabilities;
     std::optional<types::power_supply_DC::Capabilities> last_hlc_capabilities;
     std::mutex dc_external_derate_mutex;
@@ -392,6 +425,7 @@ private:
                                                                  bool log_warnings = false);
     types::power_supply_DC::Capabilities apply_external_derating(types::power_supply_DC::Capabilities caps);
     void push_powersupply_capabilities_to_hlc();
+    bool apply_ac_session_configuration(const std::string& ev_mac, bool reinit_ready = false);
 
     Everest::timed_mutex_traceable power_mutex;
     types::powermeter::Powermeter latest_powermeter_data_billing;
@@ -523,10 +557,14 @@ private:
         bool central_contract_validation{false};
         bool force_external_payment{false};
     };
+    std::mutex hlc_session_setup_mutex;
+    HlcSessionSetupConfig active_hlc_session_setup;
     void update_hlc_session_setup(const HlcSessionSetupConfig& session_setup);
+    void handle_dlink_ready(bool value);
 
     // special funtion to switch mode while session is active
-    void switch_AC_mode();
+    void switch_AC_mode(bool link_termination_already_requested = false);
+    void complete_fake_dc_fallback_cleanup();
     void switch_DC_mode();
 
     // DC handlers

@@ -8,6 +8,7 @@
 #include <fmt/color.h>
 #include <fmt/format.h>
 
+#include "FakeDcAttempt.hpp"
 #include "IECStateMachine.hpp"
 #include "SessionLog.hpp"
 #include "Timeout.hpp"
@@ -186,20 +187,57 @@ void EvseManager::init() {
     slac_enabled = not r_slac.empty();
 
     // if hlc is disabled in config, disable slac even if requirement is connected
-    if (not(config.ac_hlc_enabled or config.ac_with_soc or config.charge_mode == "DC")) {
+    if (not(config.ac_hlc_enabled or (config.ac_with_soc and config.charge_mode == "AC") or
+            config.charge_mode == "DC")) {
         slac_enabled = false;
     }
 
-    // Use SLAC MAC address for Autocharge if configured.
-    if (config.autocharge_use_slac_instead_of_hlc and slac_enabled and config.enable_autocharge) {
+    types::evse_manager::ACChargingSessionConfiguration default_ac_configuration;
+    default_ac_configuration.allow_isod20 = config.ac_hlc_enabled;
+    default_ac_configuration.allow_isod2 = config.ac_hlc_enabled;
+    default_ac_configuration.allow_isod2_fake_dc =
+        config.ac_with_soc and config.charge_mode == "AC" and slac_enabled and not r_hlc.empty();
+    ac_session_configuration_store = std::make_unique<AcSessionConfigurationStore>(default_ac_configuration);
+    active_ac_session_configuration = default_ac_configuration;
+
+    if (slac_enabled) {
         r_slac[0]->subscribe_ev_mac_address([this](const std::string& token) {
-            p_token_provider->publish_provided_token(create_autocharge_token(token, config.connector_id));
+            {
+                std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+                current_ev_mac = token;
+            }
+            dlink_ready_condition.notify_all();
+            {
+                Everest::scoped_lock_timeout lock(ev_info_mutex, Everest::MutexDescription::EVSE_set_ev_info);
+                ev_info.mac = token;
+                if (manager_ready.load()) {
+                    p_evse->publish_ev_info(ev_info);
+                }
+            }
+
+            if (config.autocharge_use_slac_instead_of_hlc and config.enable_autocharge) {
+                p_token_provider->publish_provided_token(create_autocharge_token(token, config.connector_id));
+            }
         });
+    }
+
+    if (not r_hlc.empty()) {
+        r_hlc[0]->subscribe_supported_app_protocols_secc(
+            [this](const types::iso15118::SupportedAppProtocols& protocols) {
+                ac_session_configuration_store->set_available_protocols(protocols);
+            });
     }
 
     hlc_enabled = not r_hlc.empty();
     if (not slac_enabled)
         hlc_enabled = false;
+
+    if (hlc_enabled) {
+        r_hlc[0]->subscribe_selected_protocol([this](const std::string& protocol) {
+            selected_protocol_input.receive(protocol,
+                                            [this](const std::string& value) { handle_selected_protocol(value); });
+        });
+    }
 
     if (config.charge_mode == "DC" and (not hlc_enabled or not slac_enabled or r_powersupply_DC.empty())) {
         EVLOG_error << "DC mode requires slac, HLC and powersupply DCDC to be connected";
@@ -213,7 +251,7 @@ void EvseManager::init() {
     pnc_enabled = config.payment_enable_contract;
     central_contract_validation_allowed = config.central_contract_validation_allowed;
     contract_certificate_installation_enabled = config.contract_certificate_installation_enabled;
-    fake_dc_enabled = config.ac_with_soc;
+    fake_dc_enabled = config.ac_with_soc and config.charge_mode == "AC";
 
     reserved = false;
     reservation_id = -1;
@@ -315,6 +353,7 @@ void EvseManager::init() {
 }
 
 void EvseManager::shutdown() {
+    selected_protocol.stop();
     invoke_shutdown(*p_evse);
     invoke_shutdown(*p_energy_grid);
     invoke_shutdown(*p_token_provider);
@@ -442,16 +481,38 @@ void EvseManager::ready() {
         r_hlc[0]->subscribe_dlink_error([this] {
             end_welding_detection_phase();
             session_log.evse(true, "D-LINK_ERROR.req");
-            hlc_link_in_use = false;
             // In case the fake DC unexpectedly disconnects due to a d-link error, we'll need to switch
             // back to AC basic mode.
-            if (fake_dc_enabled and config.ac_with_soc) {
-                setup_AC_mode(false);
+            bool fake_dc_session;
+            bool complete_fake_dc_session;
+            std::uint64_t attempt_generation;
+            {
+                std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                fake_dc_session =
+                    (fake_dc_enabled.load() and config.charge_mode == "AC") or mac_only_hlc_attempt_active;
+                hlc_protocol_selection_pending = false;
+                hlc_link_in_use = false;
+                fake_dc_stop_hlc_pending = false;
+                attempt_generation = fake_dc_attempt.current_generation();
+                complete_fake_dc_session = fake_dc_attempt.complete() or mac_only_hlc_attempt_active;
+                mac_only_hlc_attempt_active = false;
+                fake_dc_attempt.cancel_timeout();
+                charger->cancel_ac_with_soc_timeout();
             }
-            // Inform charger
-            charger->dlink_error();
-            // Inform SLAC layer, it will leave the logical network
-            r_slac[0]->call_dlink_error();
+            detail::handle_fake_dc_link_loss(
+                fake_dc_session and complete_fake_dc_session,
+                [this, attempt_generation] {
+                    std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                    if (attempt_generation == fake_dc_attempt.current_generation()) {
+                        switch_AC_mode(true);
+                    }
+                },
+                [this] { charger->dlink_error(); },
+                [this] {
+                    // Inform SLAC layer, it will leave the logical network
+                    r_slac[0]->call_dlink_error();
+                });
+            complete_fake_dc_fallback_cleanup();
         });
 
         r_hlc[0]->subscribe_pause_notified([this] { charger->notify_hlc_pause_notified(); });
@@ -460,25 +521,97 @@ void EvseManager::ready() {
             // tell charger (it will disable PWM)
             end_welding_detection_phase();
             session_log.evse(true, "D-LINK_PAUSE.req");
-            hlc_link_in_use = false;
-            charger->dlink_pause();
-            r_slac[0]->call_dlink_pause();
+            bool fake_dc_session;
+            bool complete_fake_dc_session;
+            std::uint64_t attempt_generation;
+            {
+                std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                fake_dc_session =
+                    (fake_dc_enabled.load() and config.charge_mode == "AC") or mac_only_hlc_attempt_active;
+                hlc_protocol_selection_pending = detail::expect_protocol_selection_after_pause(
+                    hlc_link_in_use.load(), fake_dc_session, slac_unmatched.load(), fake_dc_fallback_pending.load());
+                hlc_link_in_use = false;
+                fake_dc_stop_hlc_pending = false;
+                attempt_generation = fake_dc_attempt.current_generation();
+                complete_fake_dc_session = fake_dc_attempt.complete() or mac_only_hlc_attempt_active;
+                mac_only_hlc_attempt_active = false;
+                fake_dc_attempt.cancel_timeout();
+                charger->cancel_ac_with_soc_timeout();
+            }
+            if (fake_dc_session) {
+                bool link_lost_during_setup = false;
+                detail::handle_fake_dc_link_loss(
+                    complete_fake_dc_session,
+                    [this, attempt_generation] {
+                        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                        if (attempt_generation == fake_dc_attempt.current_generation()) {
+                            switch_AC_mode(true);
+                        }
+                    },
+                    [this, &link_lost_during_setup] { link_lost_during_setup = charger->dlink_terminate(); },
+                    [this, &link_lost_during_setup] {
+                        if (link_lost_during_setup) {
+                            r_slac[0]->call_dlink_error();
+                        } else {
+                            r_slac[0]->call_dlink_terminate();
+                        }
+                    });
+            } else {
+                charger->dlink_pause();
+                r_slac[0]->call_dlink_pause();
+            }
+            complete_fake_dc_fallback_cleanup();
         });
 
         r_hlc[0]->subscribe_dlink_terminate([this] {
             end_welding_detection_phase();
             selected_d20_energy_service.reset();
             session_log.evse(true, "D-LINK_TERMINATE.req");
-            hlc_link_in_use = false;
-            if (charger->dlink_terminate()) {
-                // A data link loss during session setup, handled as D-LINK_ERROR: see Charger::dlink_terminate().
-                if (fake_dc_enabled and config.ac_with_soc) {
-                    setup_AC_mode(false);
-                }
-                r_slac[0]->call_dlink_error();
-            } else {
-                r_slac[0]->call_dlink_terminate();
+            bool fake_dc_session;
+            bool complete_fake_dc_session;
+            std::uint64_t attempt_generation;
+            {
+                std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                hlc_link_in_use = false;
+                fake_dc_stop_hlc_pending = false;
+                fake_dc_attempt.cancel_timeout();
+                fake_dc_session =
+                    (fake_dc_enabled.load() and config.charge_mode == "AC") or mac_only_hlc_attempt_active;
+                attempt_generation = fake_dc_attempt.current_generation();
+                complete_fake_dc_session =
+                    fake_dc_session and (fake_dc_attempt.complete() or mac_only_hlc_attempt_active);
+                mac_only_hlc_attempt_active = false;
+                hlc_protocol_selection_pending = false;
+                charger->cancel_ac_with_soc_timeout();
             }
+            if (fake_dc_session) {
+                bool link_lost_during_setup = false;
+                detail::handle_fake_dc_link_loss(
+                    complete_fake_dc_session,
+                    [this, attempt_generation] {
+                        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                        if (attempt_generation == fake_dc_attempt.current_generation()) {
+                            switch_AC_mode(true);
+                        }
+                    },
+                    [this, &link_lost_during_setup] { link_lost_during_setup = charger->dlink_terminate(); },
+                    [this, &link_lost_during_setup] {
+                        if (link_lost_during_setup) {
+                            // A link loss during session setup is handled as D-LINK_ERROR.
+                            r_slac[0]->call_dlink_error();
+                        } else {
+                            r_slac[0]->call_dlink_terminate();
+                        }
+                    });
+            } else {
+                if (charger->dlink_terminate()) {
+                    // A data link loss during session setup, handled as D-LINK_ERROR: see Charger::dlink_terminate().
+                    r_slac[0]->call_dlink_error();
+                } else {
+                    r_slac[0]->call_dlink_terminate();
+                }
+            }
+            complete_fake_dc_fallback_cleanup();
         });
 
         r_hlc[0]->subscribe_session_stop_res_sent([this](types::iso15118::SessionStopAction action) {
@@ -505,6 +638,25 @@ void EvseManager::ready() {
         charger->signal_slac_start.connect([this] { r_slac[0]->call_enter_bcd(); });
         // Trigger SLAC reset
         charger->signal_slac_reset.connect([this] { r_slac[0]->call_reset(false); });
+        charger->signal_slac_retries_exhausted.connect([this] {
+            bool fake_dc_retry_exhausted = false;
+            {
+                std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                fake_dc_retry_exhausted = fake_dc_enabled.load() and config.charge_mode == "AC" and
+                                          not fake_dc_fallback_pending.load() and not basic_ac_fallback_latched.load();
+                if (fake_dc_retry_exhausted) {
+                    fake_dc_attempt.set_consumed(true);
+                    fake_dc_attempt.complete();
+                    fake_dc_attempt.cancel_timeout();
+                    charger->cancel_ac_with_soc_timeout();
+                    EVLOG_info << "Fake-DC SLAC retries exhausted; falling back to Basic AC";
+                    switch_AC_mode();
+                }
+            }
+            if (fake_dc_retry_exhausted) {
+                complete_fake_dc_fallback_cleanup();
+            }
+        });
 
         // Ask HLC to stop charging session
         charger->signal_hlc_stop_charging.connect([this] { r_hlc[0]->call_stop_charging(true); });
@@ -1227,28 +1379,88 @@ void EvseManager::ready() {
                 [this](types::iso15118::V2gMessages const& v2g_messages) { log_v2g_message(v2g_messages); });
         }
 
-        // hlc_link_in_use steers the SLAC teardown on unplug (deferred while an HLC session is up);
-        // it must be maintained regardless of the session_logging debug switch.
-        r_hlc[0]->subscribe_selected_protocol([this](std::string const& selected_protocol) {
-            this->selected_protocol = selected_protocol;
-            hlc_link_in_use = true;
-            charger->notify_hlc_session_started_by_ev();
-        });
-        // switch to DC mode for first session for AC with SoC
-        if (config.ac_with_soc) {
+        if (config.charge_mode == "AC") {
 
             bsp->signal_event.connect([this](const CPEvent event) {
                 if (event == CPEvent::CarUnplugged) {
-                    // configure for DC again for next session. Will reset to AC when SoC is received
-                    switch_DC_mode();
+                    {
+                        std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+                        std::lock_guard<std::mutex> mac_lock(ac_session_configuration_mutex);
+                        ++dlink_ready_generation;
+                        current_ev_mac.clear();
+                    }
+                    dlink_ready_condition.notify_all();
+                    const auto default_policy = ac_session_configuration_store->get_default();
+                    {
+                        std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
+                        active_ac_session_configuration = default_policy.configuration;
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                        hlc_protocol_selection_pending = false;
+                        fake_dc_attempt.reset_for_new_plug();
+                        basic_ac_fallback_latched = false;
+                        mac_only_hlc_attempt_active = false;
+                        fake_dc_rearm_requested = false;
+                        fake_dc_fallback_pending = false;
+                        fake_dc_fallback_without_reinit = false;
+                        fake_dc_stop_hlc_pending = false;
+                        fake_dc_terminate_slac_pending = false;
+                        fake_dc_apply_basic_ac_pending = false;
+                        ac_policy_reinit_pending = false;
+                        charger->cancel_ac_with_soc_timeout();
+                        const bool default_fake_dc =
+                            config.charge_mode == "AC" and default_policy.configuration.allow_isod2_fake_dc;
+                        const auto default_protocols =
+                            ac_session_configuration_store->protocols_for(default_policy, default_fake_dc);
+                        const bool default_ac_hlc = hlc_enabled and (not default_protocols.app_protocols.empty() or
+                                                                     ac_session_configuration_store->has_mac_rules());
+                        if (default_fake_dc and not fake_dc_enabled.load()) {
+                            switch_DC_mode();
+                        } else if (not default_fake_dc and
+                                   (fake_dc_enabled.load() or default_ac_hlc != (not basic_ac_mode_active.load()))) {
+                            setup_AC_mode(default_ac_hlc);
+                        } else {
+                            fake_dc_attempt.complete();
+                        }
+                        const auto runtime_setup =
+                            get_charger_setup_config(Charger::ChargeMode::AC,
+                                                     hlc_enabled and (not default_protocols.app_protocols.empty() or
+                                                                      ac_session_configuration_store->has_mac_rules()),
+                                                     default_fake_dc);
+                        charger->update_runtime_session_configuration(runtime_setup);
+                    }
                 }
             });
 
-            charger->signal_ac_with_soc_timeout.connect([this]() { switch_DC_mode(); });
+            charger->signal_ac_with_soc_timeout.connect([this](std::uint64_t generation) {
+                {
+                    std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                    if (fake_dc_attempt.claim_timeout(fake_dc_enabled, generation)) {
+                        switch_AC_mode();
+                    }
+                }
+                complete_fake_dc_fallback_cleanup();
+            });
 
             r_hlc[0]->subscribe_dc_ev_status([this](types::iso15118::DcEvStatus const& status) {
                 EVLOG_info << fmt::format("SoC received: {}.", status.dc_ev_ress_soc);
-                switch_AC_mode();
+                {
+                    Everest::scoped_lock_timeout lock(ev_info_mutex, Everest::MutexDescription::EVSE_set_ev_info);
+                    ev_info.soc = status.dc_ev_ress_soc;
+                    if (manager_ready.load()) {
+                        p_evse->publish_ev_info(ev_info);
+                    }
+                }
+                {
+                    std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                    if (fake_dc_attempt.receive_soc(fake_dc_enabled.load())) {
+                        charger->cancel_ac_with_soc_timeout();
+                        fake_dc_attempt.cancel_timeout();
+                        switch_AC_mode();
+                    }
+                }
+                complete_fake_dc_fallback_cleanup();
             });
         }
     }
@@ -1290,6 +1502,30 @@ void EvseManager::ready() {
     }
 
     bsp->signal_event.connect([this](const CPEvent event) {
+        if (event == CPEvent::CarPluggedIn) {
+            ev_plugged_in = true;
+        } else if (event == CPEvent::CarUnplugged) {
+            ev_plugged_in = false;
+            {
+                std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+                std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+                ++dlink_ready_generation;
+                current_ev_mac.clear();
+            }
+            dlink_ready_condition.notify_all();
+            const auto default_policy = ac_session_configuration_store->get_default();
+            {
+                std::lock_guard<std::mutex> lock(active_ac_session_configuration_mutex);
+                active_ac_session_configuration = default_policy.configuration;
+            }
+            {
+                std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                hlc_protocol_selection_pending = false;
+            }
+            charger->update_runtime_session_configuration(
+                get_charger_setup_config(Charger::ChargeMode::AC, false, false));
+        }
+
         // Forward events from BSP to SLAC module before we process the events in the charger
         if (slac_enabled) {
             if (event == CPEvent::EFtoBCD) {
@@ -1319,6 +1555,13 @@ void EvseManager::ready() {
                 bc_transition_count += 1;
                 r_slac[0]->call_count_bc(bc_transition_count);
             } else if (event == CPEvent::CarUnplugged) {
+                {
+                    Everest::scoped_lock_timeout lock(ev_info_mutex, Everest::MutexDescription::EVSE_set_ev_info);
+                    ev_info = types::evse_manager::EVInfo{};
+                    if (manager_ready.load()) {
+                        p_evse->publish_ev_info(ev_info);
+                    }
+                }
                 if (hlc_link_in_use) {
                     // An HLC session is still up: the stack closes the V2G TCP connection on the
                     // CP State A it just received ([V2G-DC-962]) and its FIN must still traverse
@@ -1464,16 +1707,45 @@ void EvseManager::ready() {
             session_log.evse(true, fmt::format("SLAC {}", types::slac::state_to_string(s)));
             // Notify charger whether matching was started (or is done) or not
             if (s == types::slac::State::UNMATCHED) {
+                {
+                    std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+                    std::lock_guard<std::mutex> mac_lock(ac_session_configuration_mutex);
+                    ++dlink_ready_generation;
+                    slac_unmatched = true;
+                }
+                dlink_ready_condition.notify_all();
+                {
+                    std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                    hlc_protocol_selection_pending = false;
+                }
+                const bool reinit_rejected = fake_dc_fallback_without_reinit.exchange(false);
+                if (reinit_rejected) {
+                    std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+                    detail::apply_basic_ac_after_rejected_fake_dc_reinit(
+                        fake_dc_fallback_pending.load(), reinit_rejected, slac_unmatched.load(), [this] {
+                            fake_dc_fallback_pending = false;
+                            basic_ac_fallback_latched = true;
+                            setup_AC_mode(false);
+                        });
+                }
+                charger->set_slac_unmatched(true);
                 charger->set_matching_started(false);
                 charger->set_slac_matched(false);
-                slac_unmatched = true;
             } else if (s == types::slac::State::MATCHED) {
+                {
+                    std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+                    slac_unmatched = false;
+                }
+                charger->set_slac_unmatched(false);
                 charger->set_slac_matched(true);
-                slac_unmatched = false;
             } else {
+                {
+                    std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+                    slac_unmatched = false;
+                }
+                charger->set_slac_unmatched(false);
                 charger->set_matching_started(true);
                 charger->set_slac_matched(false);
-                slac_unmatched = false;
             }
         });
 
@@ -1483,11 +1755,44 @@ void EvseManager::ready() {
         });
 
         r_slac[0]->subscribe_dlink_ready([this](const bool value) {
-            session_log.evse(true, fmt::format("D-LINK_READY ({})", value));
-            charger->set_dlink_ready(value);
-            if (hlc_enabled) {
-                r_hlc[0]->call_dlink_ready(value);
-                charger->get_stopwatch().mark("D-LINK_READY");
+            if (value) {
+                std::uint64_t generation = 0;
+                bool should_wait_for_mac = false;
+                {
+                    std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+                    ++dlink_ready_generation;
+                    generation = dlink_ready_generation;
+                    should_wait_for_mac = config.charge_mode == "AC" and
+                                          ac_session_configuration_store->has_mac_rules() and current_ev_mac.empty();
+                }
+                if (should_wait_for_mac) {
+                    std::unique_lock<std::mutex> lock(ac_session_configuration_mutex);
+                    const bool mac_received =
+                        dlink_ready_condition.wait_for(lock, std::chrono::milliseconds(500), [this, generation] {
+                            return dlink_ready_generation != generation or not current_ev_mac.empty();
+                        });
+                    const bool mac_available =
+                        mac_received and dlink_ready_generation == generation and not current_ev_mac.empty();
+                    if (not mac_available and dlink_ready_generation == generation) {
+                        EVLOG_warning << "No SLAC MAC received within 500 ms; applying the default AC policy";
+                    }
+                }
+                std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+                {
+                    std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+                    if (dlink_ready_generation != generation or slac_unmatched.load()) {
+                        return;
+                    }
+                }
+                handle_dlink_ready(true);
+            } else {
+                std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+                {
+                    std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+                    ++dlink_ready_generation;
+                }
+                dlink_ready_condition.notify_all();
+                handle_dlink_ready(false);
             }
         });
     }
@@ -1533,11 +1838,60 @@ void EvseManager::ready() {
         }
     });
 
+    charger->signal_reinit_ready.connect([this] {
+        if (not charger->can_change_charge_mode()) {
+            return;
+        }
+        bool apply_pending_policy = false;
+        {
+            std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+            apply_pending_policy = ac_policy_reinit_pending;
+            ac_policy_reinit_pending = false;
+        }
+        if (apply_pending_policy) {
+            std::string policy_mac;
+            {
+                std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+                policy_mac = current_ev_mac;
+            }
+            apply_ac_session_configuration(policy_mac, true);
+        }
+        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+        if (fake_dc_fallback_pending) {
+            fake_dc_fallback_pending = false;
+            setup_AC_mode(false);
+            basic_ac_fallback_latched = true;
+            return;
+        }
+        if (not fake_dc_rearm_requested.load()) {
+            return;
+        }
+        bool fake_dc_still_allowed = false;
+        {
+            std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
+            fake_dc_still_allowed =
+                active_ac_session_configuration.has_value() and active_ac_session_configuration->allow_isod2_fake_dc;
+        }
+        if (basic_ac_fallback_latched.load() or not fake_dc_still_allowed) {
+            fake_dc_rearm_requested = false;
+            return;
+        }
+        if (fake_dc_rearm_requested.exchange(false)) {
+            setup_fake_DC_mode();
+        }
+    });
+
     charger->signal_simple_event.connect([this](types::evse_manager::SessionEventEnum session_event) {
         if (session_event == types::evse_manager::SessionEventEnum::SessionFinished) {
-            // Reset EV information on Session start and end
-            ev_info = types::evse_manager::EVInfo();
-            p_evse->publish_ev_info(ev_info);
+            {
+                Everest::scoped_lock_timeout lock(ev_info_mutex, Everest::MutexDescription::EVSE_set_ev_info);
+                const auto mac = ev_info.mac;
+                ev_info = types::evse_manager::EVInfo();
+                ev_info.mac = mac;
+                if (manager_ready.load()) {
+                    p_evse->publish_ev_info(ev_info);
+                }
+            }
         }
 
         if (not hlc_enabled) {
@@ -1564,9 +1918,15 @@ void EvseManager::ready() {
     charger->signal_session_started_event.connect(
         [this](types::evse_manager::StartSessionReason start_reason,
                const std::optional<types::authorization::ProvidedIdToken>& provided_id_token) {
-            // Reset EV information on Session start and end
-            ev_info = types::evse_manager::EVInfo();
-            p_evse->publish_ev_info(ev_info);
+            {
+                Everest::scoped_lock_timeout lock(ev_info_mutex, Everest::MutexDescription::EVSE_set_ev_info);
+                const auto mac = ev_info.mac;
+                ev_info = types::evse_manager::EVInfo();
+                ev_info.mac = mac;
+                if (manager_ready.load()) {
+                    p_evse->publish_ev_info(ev_info);
+                }
+            }
 
             if (not hlc_enabled) {
                 return;
@@ -1600,16 +1960,29 @@ void EvseManager::ready() {
         }
     });
 
+    selected_protocol_input.start([this](const std::string& value) { handle_selected_protocol(value); });
+
     invoke_ready(*p_evse);
     invoke_ready(*p_energy_grid);
     invoke_ready(*p_token_provider);
     invoke_ready(*p_random_delay);
 
-    if (config.ac_with_soc) {
-        setup_fake_DC_mode();
+    const auto default_ac_policy = ac_session_configuration_store->get_default();
+    if (config.charge_mode == "AC" and default_ac_policy.configuration.allow_isod2_fake_dc) {
+        {
+            std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+            setup_fake_DC_mode();
+        }
     } else {
-        const auto charge_mode = config.charge_mode == "DC" ? Charger::ChargeMode::DC : Charger::ChargeMode::AC;
-        charger->setup(get_charger_setup_config(charge_mode, hlc_enabled, false));
+        if (config.charge_mode == "AC") {
+            const auto default_protocols = ac_session_configuration_store->protocols_for(default_ac_policy, false);
+            const bool ac_hlc_enabled = hlc_enabled and not default_protocols.app_protocols.empty();
+            charger->setup(get_charger_setup_config(Charger::ChargeMode::AC, ac_hlc_enabled, false));
+            fake_dc_enabled = false;
+            basic_ac_mode_active = not ac_hlc_enabled;
+        } else {
+            charger->setup(get_charger_setup_config(Charger::ChargeMode::DC, hlc_enabled, false));
+        }
     }
 
     telemetryThreadHandle = std::thread([this]() {
@@ -1760,6 +2133,7 @@ void EvseManager::ready_to_start_charging() {
     // startup
     charger->enable_disable_initial_state_publish();
 
+    manager_ready = true;
     this->p_evse->publish_ready(true);
     EVLOG_info << fmt::format(fmt::emphasis::bold | fg(fmt::terminal_color::green), "🌀🌀🌀 Ready to start charging 🌀🌀🌀");
     if (!initial_powermeter_value_received) {
@@ -1788,12 +2162,323 @@ void EvseManager::switch_DC_mode() {
     setup_fake_DC_mode();
 }
 
-void EvseManager::switch_AC_mode() {
-    setup_AC_mode(false);
-    charger->start_reinit();
+void EvseManager::switch_AC_mode(bool link_termination_already_requested) {
+    if (fake_dc_fallback_pending or fake_dc_rearm_requested.load()) {
+        return;
+    }
+    fake_dc_rearm_requested = false;
+    fake_dc_fallback_pending = true;
+    const bool hlc_link_active = not link_termination_already_requested and hlc_link_in_use.load();
+    if (detail::should_terminate_fake_dc_slac_link(link_termination_already_requested, hlc_link_active,
+                                                   slac_unmatched.load())) {
+        fake_dc_terminate_slac_pending = true;
+    }
+    if (not charger->start_fake_dc_reinit(hlc_link_active)) {
+        fake_dc_fallback_without_reinit = true;
+        if (slac_unmatched.load()) {
+            fake_dc_apply_basic_ac_pending = true;
+        } else if (hlc_link_active) {
+            if (link_termination_already_requested) {
+                EVLOG_debug << "Fake-DC fallback is waiting for the ongoing SLAC teardown";
+            } else {
+                EVLOG_warning << "Fake-DC fallback reinitialization was rejected; waiting for SLAC UNMATCHED before "
+                                 "applying Basic AC";
+                fake_dc_stop_hlc_pending = true;
+            }
+        }
+    }
+}
+
+void EvseManager::complete_fake_dc_fallback_cleanup() {
+    bool stop_hlc = false;
+    {
+        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+        stop_hlc = fake_dc_stop_hlc_pending.exchange(false) and hlc_link_in_use.load();
+    }
+    if (stop_hlc) {
+        charger->signal_hlc_stop_charging();
+    }
+    if (fake_dc_terminate_slac_pending.exchange(false)) {
+        r_slac[0]->call_dlink_terminate();
+    }
+    if (fake_dc_apply_basic_ac_pending.exchange(false)) {
+        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+        detail::apply_basic_ac_after_rejected_fake_dc_reinit(
+            fake_dc_fallback_pending.load(), fake_dc_fallback_without_reinit.load(), slac_unmatched.load(), [this] {
+                fake_dc_fallback_pending = false;
+                fake_dc_fallback_without_reinit = false;
+                basic_ac_fallback_latched = true;
+                setup_AC_mode(false);
+            });
+    }
+}
+
+void EvseManager::handle_dlink_ready(bool value) {
+    session_log.evse(true, fmt::format("D-LINK_READY ({})", value));
+    if (value) {
+        std::string ev_mac;
+        {
+            std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+            ev_mac = current_ev_mac;
+        }
+        if (not apply_ac_session_configuration(ev_mac)) {
+            return;
+        }
+        bool basic_ac_fallback = false;
+        {
+            std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+            basic_ac_fallback = basic_ac_fallback_latched.load();
+        }
+        if (basic_ac_fallback) {
+            EVLOG_debug << "Ignoring D-LINK_READY after Fake-DC fallback; keeping Basic AC active";
+            r_slac[0]->call_dlink_terminate();
+            return;
+        }
+    }
+    charger->set_dlink_ready(value);
+    {
+        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+        hlc_protocol_selection_pending = value and hlc_enabled;
+        if (not value) {
+            hlc_link_in_use = false;
+            fake_dc_stop_hlc_pending = false;
+            // SLAC can report UNMATCHED before HLC reports that its connection has closed.
+        }
+        fake_dc_attempt.begin_on_dlink_ready(value, fake_dc_enabled.load(),
+                                             [this] { return charger->start_ac_with_soc_timeout(); });
+    }
+    if (hlc_enabled) {
+        r_hlc[0]->call_dlink_ready(value);
+        charger->get_stopwatch().mark("D-LINK_READY");
+    }
+}
+
+bool EvseManager::set_ac_charging_session_configuration(
+    const types::evse_manager::ACChargingSessionConfiguration& configuration) {
+    if (config.charge_mode != "AC" or ac_session_configuration_store == nullptr) {
+        EVLOG_warning << "Ignoring AC charging session configuration because this EVSE is not in AC mode";
+        return false;
+    }
+    if (configuration.allow_isod2_fake_dc and (not hlc_enabled or r_hlc.empty())) {
+        EVLOG_warning << "Rejecting Fake-DC configuration because no HLC implementation is enabled";
+        return false;
+    }
+    if (not hlc_enabled and (configuration.allow_isod20 or configuration.allow_isod2)) {
+        EVLOG_warning << "Rejecting AC protocol configuration because no HLC implementation is enabled";
+        return false;
+    }
+    if (not ac_session_configuration_store->set(configuration)) {
+        return false;
+    }
+    std::string current_mac;
+    {
+        std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+        current_mac = current_ev_mac;
+    }
+    if (not ev_plugged_in.load() and not hlc_link_in_use.load() and not fake_dc_attempt.is_active()) {
+        apply_ac_session_configuration(current_mac);
+    }
+    return true;
+}
+
+bool EvseManager::reinit_charging_session(const types::evse_manager::ReinitConfiguration& configuration) {
+    if (config.charge_mode != "AC") {
+        return charger->start_reinit(configuration);
+    }
+
+    bool fake_dc_configured = false;
+    {
+        std::lock_guard<std::mutex> lock(active_ac_session_configuration_mutex);
+        fake_dc_configured =
+            active_ac_session_configuration.has_value() and active_ac_session_configuration->allow_isod2_fake_dc;
+    }
+    std::unique_lock<std::mutex> lock(fake_dc_mode_mutex);
+    const bool previous_attempt_consumed = fake_dc_attempt.is_consumed();
+    const bool previous_fallback_latched = basic_ac_fallback_latched.load();
+    if (fake_dc_configured) {
+        fake_dc_attempt.set_consumed(false);
+        basic_ac_fallback_latched = false;
+        fake_dc_rearm_requested = true;
+    }
+    const bool reinit_started = charger->start_reinit(configuration, fake_dc_configured);
+    if (not reinit_started) {
+        if (fake_dc_configured) {
+            fake_dc_attempt.set_consumed(previous_attempt_consumed);
+            basic_ac_fallback_latched = previous_fallback_latched;
+            fake_dc_rearm_requested = false;
+        }
+        return false;
+    }
+    if (fake_dc_configured) {
+        charger->reset_slac_retry_state();
+    }
+    fake_dc_fallback_pending = false;
+    fake_dc_fallback_without_reinit = false;
+    fake_dc_stop_hlc_pending = false;
+    fake_dc_terminate_slac_pending = false;
+    fake_dc_apply_basic_ac_pending = false;
+    ac_policy_reinit_pending = false;
+    mac_only_hlc_attempt_active = false;
+    hlc_protocol_selection_pending = false;
+    fake_dc_attempt.invalidate();
+    charger->cancel_ac_with_soc_timeout();
+    if (fake_dc_configured) {
+        if (charger->can_change_charge_mode()) {
+            fake_dc_rearm_requested = false;
+            setup_fake_DC_mode();
+        }
+    }
+    return true;
+}
+
+bool EvseManager::apply_ac_session_configuration(const std::string& ev_mac, bool reinit_ready) {
+    if (config.charge_mode != "AC" or ac_session_configuration_store == nullptr) {
+        return true;
+    }
+
+    std::unique_lock<std::mutex> lock(fake_dc_mode_mutex);
+    const auto policy = ac_session_configuration_store->get(ev_mac);
+    if (r_hlc.empty()) {
+        {
+            std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
+            active_ac_session_configuration = policy.configuration;
+        }
+        const auto runtime_setup = get_charger_setup_config(Charger::ChargeMode::AC, false, false);
+        charger->update_runtime_session_configuration(runtime_setup);
+        return true;
+    }
+
+    const bool fake_dc_requested = policy.configuration.allow_isod2_fake_dc;
+    const bool fake_dc_retries_exhausted = detail::should_consume_fake_dc_after_slac_retry_exhaustion(
+        fake_dc_requested, fake_dc_attempt.is_consumed(), charger->has_slac_retries_exhausted(), ev_plugged_in.load(),
+        hlc_link_in_use.load(), fake_dc_attempt.is_active());
+    if (fake_dc_retries_exhausted) {
+        EVLOG_info << "SLAC retry limit exhausted; skipping Fake-DC reinitialization for this plug-in";
+        fake_dc_attempt.set_consumed(true);
+    }
+    const bool fallback_after_slac_retries =
+        fake_dc_requested and fake_dc_attempt.is_consumed() and charger->has_slac_retries_exhausted();
+
+    if (not reinit_ready and (hlc_link_in_use.load() or fake_dc_attempt.is_active())) {
+        EVLOG_debug << "Keeping the active AC session policy until the next HLC attempt";
+        return true;
+    }
+
+    if (basic_ac_fallback_latched.load()) {
+        types::iso15118::SupportedAppProtocols no_protocols;
+        if (not r_hlc[0]->call_update_supported_app_protocols(no_protocols)) {
+            EVLOG_warning << "HLC rejected the empty protocol policy after Fake-DC fallback";
+        }
+        return true;
+    }
+
+    const bool run_fake_dc = fake_dc_requested and not fake_dc_attempt.is_consumed();
+    const auto requested_protocols = fallback_after_slac_retries
+                                         ? types::iso15118::SupportedAppProtocols{}
+                                         : ac_session_configuration_store->protocols_for(policy, run_fake_dc);
+    const bool mac_only = AcSessionConfigurationStore::is_mac_only(policy, ev_mac, requested_protocols);
+    const bool needs_hlc = not fallback_after_slac_retries and
+                           ac_session_configuration_store->requires_hlc(policy, ev_mac, requested_protocols,
+                                                                        ev_mac.empty() and not ev_plugged_in.load());
+    const bool needs_mode_change = AcSessionConfigurationStore::requires_session_reinit(
+        run_fake_dc, needs_hlc, basic_ac_mode_active.load(), mac_only, charger->uses_five_percent_pwm());
+    if (needs_mode_change and not charger->can_change_charge_mode()) {
+        EVLOG_warning << "Reinitializing the charging session before applying a charge-mode change";
+        std::optional<types::evse_manager::ACChargingSessionConfiguration> previous_configuration;
+        {
+            std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
+            previous_configuration = active_ac_session_configuration;
+            active_ac_session_configuration = policy.configuration;
+        }
+        charger->update_runtime_session_configuration(get_charger_setup_config(Charger::ChargeMode::AC, false, false));
+        ac_policy_reinit_pending = true;
+        if (not charger->start_reinit(types::evse_manager::ReinitConfiguration{}, true)) {
+            ac_policy_reinit_pending = false;
+            {
+                std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
+                active_ac_session_configuration = previous_configuration;
+            }
+            const bool previous_fake_dc = fake_dc_enabled.load();
+            const bool previous_ac_hlc = hlc_enabled and (previous_fake_dc or not basic_ac_mode_active.load());
+            charger->update_runtime_session_configuration(
+                get_charger_setup_config(Charger::ChargeMode::AC, previous_ac_hlc, previous_fake_dc));
+            EVLOG_error << "Could not safely reinitialize before applying the MAC-specific AC configuration";
+            lock.unlock();
+            r_slac[0]->call_dlink_terminate();
+            return false;
+        }
+        lock.unlock();
+        r_slac[0]->call_dlink_terminate();
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
+        active_ac_session_configuration = policy.configuration;
+    }
+
+    bool effective_fake_dc = run_fake_dc;
+    bool mode_changed = needs_mode_change;
+    const bool keep_basic_ac_for_mac_identification = mac_only and basic_ac_mode_active.load();
+    if (not needs_hlc) {
+        fake_dc_attempt.set_consumed(fake_dc_attempt.is_consumed() or run_fake_dc);
+        effective_fake_dc = false;
+        if (not basic_ac_mode_active.load()) {
+            setup_AC_mode(false);
+        } else {
+            fake_dc_enabled = false;
+        }
+    } else if (keep_basic_ac_for_mac_identification) {
+        fake_dc_enabled = false;
+    } else if (fake_dc_enabled.load() != run_fake_dc) {
+        if (run_fake_dc) {
+            setup_fake_DC_mode();
+        } else {
+            setup_AC_mode(hlc_enabled and needs_hlc);
+        }
+    } else if (not run_fake_dc and basic_ac_mode_active.load()) {
+        setup_AC_mode(hlc_enabled);
+    }
+
+    const bool policy_accepted = r_hlc[0]->call_update_supported_app_protocols(requested_protocols);
+    if (not policy_accepted and run_fake_dc) {
+        EVLOG_warning << "HLC cannot offer a usable Fake-DC protocol for MAC "
+                      << (ev_mac.empty() ? "<default>" : ev_mac) << "; keeping AC charging enabled";
+        fake_dc_attempt.set_consumed(true);
+        effective_fake_dc = false;
+        mode_changed = true;
+        const auto ac_protocols = ac_session_configuration_store->protocols_for(policy, false);
+        setup_AC_mode(hlc_enabled and not ac_protocols.app_protocols.empty());
+        if (not r_hlc[0]->call_update_supported_app_protocols(ac_protocols)) {
+            EVLOG_warning << "HLC rejected the AC session protocol policy after Fake-DC was disabled";
+        }
+    } else if (not policy_accepted) {
+        EVLOG_warning << "HLC rejected the AC session protocol policy for MAC "
+                      << (ev_mac.empty() ? "<default>" : ev_mac);
+    }
+
+    const auto runtime_setup = get_charger_setup_config(
+        Charger::ChargeMode::AC, hlc_enabled and needs_hlc and not keep_basic_ac_for_mac_identification,
+        effective_fake_dc);
+    charger->update_runtime_session_configuration(runtime_setup);
+
+    if (mode_changed and ev_plugged_in.load() and not reinit_ready) {
+        if (not charger->start_reinit()) {
+            EVLOG_error << "Could not reinitialize the charging session after applying the MAC-specific AC mode";
+        }
+        lock.unlock();
+        r_slac[0]->call_dlink_terminate();
+        return false;
+    }
+    mac_only_hlc_attempt_active = mac_only and not reinit_ready and not keep_basic_ac_for_mac_identification;
+    return true;
 }
 
 void EvseManager::update_hlc_session_setup(const HlcSessionSetupConfig& session_setup) {
+    {
+        std::lock_guard<std::mutex> lock(hlc_session_setup_mutex);
+        active_hlc_session_setup = session_setup;
+    }
     if (not hlc_enabled or r_hlc.empty()) {
         return;
     }
@@ -1818,7 +2503,7 @@ void EvseManager::update_hlc_session_setup(const HlcSessionSetupConfig& session_
     const bool supported_certificate_service = contract_payment_enabled and session_setup.supported_certificate_service;
     const bool central_contract_validation = pnc_is_enabled and session_setup.central_contract_validation;
     r_hlc[0]->call_session_setup(payment_options, supported_certificate_service, central_contract_validation,
-                                 fake_dc_enabled);
+                                 fake_dc_enabled.load());
 }
 
 Charger::SetupConfig EvseManager::get_charger_setup_config(Charger::ChargeMode charge_mode, bool ac_hlc_enabled,
@@ -1845,14 +2530,42 @@ Charger::SetupConfig EvseManager::get_charger_setup_config(Charger::ChargeMode c
     charger_setup.sleep_before_enabling_pwm_hlc_mode_ms = config.sleep_before_enabling_pwm_hlc_mode_ms;
     charger_setup.session_id_type = utils::get_session_id_type_from_string(config.session_id_type);
     charger_setup.hlc_charge_loop_without_energy_timeout_s = config.hlc_charge_loop_without_energy_timeout_s;
+    {
+        std::lock_guard<std::mutex> lock(active_ac_session_configuration_mutex);
+        if (active_ac_session_configuration.has_value()) {
+            const auto& session_configuration = *active_ac_session_configuration;
+            if (session_configuration.reinit_configuration.has_value()) {
+                if (session_configuration.reinit_configuration->state_transition.has_value()) {
+                    charger_setup.reinit_method = *session_configuration.reinit_configuration->state_transition;
+                }
+                if (session_configuration.reinit_configuration->duration.has_value()) {
+                    charger_setup.reinit_duration_ms = *session_configuration.reinit_configuration->duration;
+                }
+            }
+            if (session_configuration.phase_switch_configuration.has_value()) {
+                const auto& phase_switch = session_configuration.phase_switch_configuration->reinit_configuration;
+                if (phase_switch.state_transition.has_value()) {
+                    charger_setup.switch_3ph1ph_cp_state =
+                        types::evse_manager::reinit_state_enum_to_string(*phase_switch.state_transition).substr(7);
+                }
+                if (phase_switch.duration.has_value()) {
+                    charger_setup.switch_3ph1ph_delay_s =
+                        static_cast<int>((static_cast<int64_t>(*phase_switch.duration) + 999) / 1000);
+                }
+            }
+        }
+    }
     return charger_setup;
 }
 
 // This sets up a fake DC mode that is just supposed to work until we get the SoC.
 // It is only used for AC<>DC<>AC<>DC mode to get AC charging with SoC.
 void EvseManager::setup_fake_DC_mode() {
+    fake_dc_rearm_requested = false;
+    fake_dc_attempt.prepare_fake_dc_mode();
     fake_dc_enabled = true;
-    charger->setup(get_charger_setup_config(Charger::ChargeMode::DC, hlc_enabled, false));
+    basic_ac_mode_active = false;
+    charger->setup(get_charger_setup_config(Charger::ChargeMode::AC, hlc_enabled, true));
 
     types::iso15118::EVSEID evseid = {config.evse_id, config.evse_id_din};
 
@@ -1883,12 +2596,22 @@ void EvseManager::setup_fake_DC_mode() {
     constexpr auto sae_mode = types::iso15118::SaeJ2847BidiMode::None;
 
     r_hlc[0]->call_setup(evseid, sae_mode, config.session_logging);
+    HlcSessionSetupConfig session_setup;
+    {
+        std::lock_guard<std::mutex> lock(hlc_session_setup_mutex);
+        session_setup = active_hlc_session_setup;
+    }
+    update_hlc_session_setup(session_setup);
     set_supported_energy_transfers([&transfer_modes]() { return transfer_modes; }, SendEnergyTransfers::Always);
 }
 
 void EvseManager::setup_AC_mode(bool ac_hlc_enabled) {
+    fake_dc_rearm_requested = false;
+    fake_dc_attempt.invalidate();
+    charger->cancel_ac_with_soc_timeout();
     fake_dc_enabled = false;
-    charger->setup(get_charger_setup_config(Charger::ChargeMode::AC, ac_hlc_enabled, true));
+    basic_ac_mode_active = not ac_hlc_enabled;
+    charger->setup(get_charger_setup_config(Charger::ChargeMode::AC, ac_hlc_enabled, false));
 
     types::iso15118::EVSEID evseid = {config.evse_id, config.evse_id_din};
 
@@ -1901,8 +2624,34 @@ void EvseManager::setup_AC_mode(bool ac_hlc_enabled) {
         // when the list is unchanged.
         set_supported_energy_transfers([this] { return ac_energy_transfers(); }, SendEnergyTransfers::Always);
     } else {
-        selected_protocol = "IEC61851-1";
+        set_selected_protocol("IEC61851-1");
+        set_supported_energy_transfers([this] { return ac_energy_transfers(); }, SendEnergyTransfers::Always);
     }
+    HlcSessionSetupConfig session_setup;
+    {
+        std::lock_guard<std::mutex> lock(hlc_session_setup_mutex);
+        session_setup = active_hlc_session_setup;
+    }
+    update_hlc_session_setup(session_setup);
+}
+
+void EvseManager::handle_selected_protocol(const std::string& protocol) {
+    std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+    if (slac_enabled and (not hlc_protocol_selection_pending or slac_unmatched.load())) {
+        return;
+    }
+    hlc_protocol_selection_pending = false;
+    hlc_link_in_use = true;
+    const bool fake_dc_session = fake_dc_enabled.load();
+    if (fake_dc_session) {
+        fake_dc_attempt.begin([this] { return charger->start_ac_with_soc_timeout(); });
+    }
+    set_selected_protocol(protocol);
+    charger->notify_hlc_session_started_by_ev(fake_dc_session);
+}
+
+void EvseManager::set_selected_protocol(const std::string& protocol) {
+    selected_protocol.set(protocol);
 }
 
 void EvseManager::setup_v2h_mode() {

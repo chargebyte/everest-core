@@ -27,6 +27,7 @@
 #include "ld-ev.hpp"
 #include "utils/thread.hpp"
 #include <chrono>
+#include <cstdint>
 #include <date/date.h>
 #include <date/tz.h>
 #include <generated/interfaces/ISO15118_charger/Interface.hpp>
@@ -126,6 +127,16 @@ public:
     sigslot::signal<float> signal_max_current;
 
     void setup(const SetupConfig& config);
+    void update_runtime_session_configuration(const SetupConfig& config);
+    bool can_change_charge_mode();
+    bool has_slac_retries_exhausted();
+    void reset_slac_retry_state();
+    bool uses_five_percent_pwm() const {
+        return hlc_use_5percent_current_session.load();
+    }
+    std::uint64_t start_ac_with_soc_timeout();
+    void cancel_ac_with_soc_timeout();
+    void check_ac_with_soc_timeout();
 
     void enable_disable_initial_state_publish();
     bool enable_disable(int connector_id, const types::evse_manager::EnableDisableSource& source);
@@ -156,7 +167,9 @@ public:
     // trigger replug sequence while charging to switch number of phases
     bool switch_three_phases_while_charging(bool n);
     bool start_reinit();
+    bool start_fake_dc_reinit(bool hlc_link_active);
     bool start_reinit(const types::evse_manager::ReinitConfiguration& configuration);
+    bool start_reinit(const types::evse_manager::ReinitConfiguration& configuration, bool wait_for_ready_notification);
 
     bool pause_charging();
     bool resume_charging();
@@ -176,12 +189,13 @@ public:
         signal_transaction_finished_event;
     sigslot::signal<types::evse_manager::ChargingPausedEVSEReasons> signal_charging_paused_evse_event;
 
-    sigslot::signal<> signal_ac_with_soc_timeout;
+    sigslot::signal<std::uint64_t> signal_ac_with_soc_timeout;
 
     sigslot::signal<> signal_dc_supply_off;
     sigslot::signal<types::iso15118::DcEvseMaximumLimits> signal_dc_enforce_target_limits;
     sigslot::signal<> signal_slac_reset;
     sigslot::signal<> signal_slac_start;
+    sigslot::signal<> signal_slac_retries_exhausted;
 
     sigslot::signal<> signal_hlc_stop_charging;
     sigslot::signal<> signal_hlc_pause_charging;
@@ -199,6 +213,7 @@ public:
 
     void set_matching_started(bool m);
     void set_slac_matched(bool matched);
+    void set_slac_unmatched(bool unmatched);
     void set_dlink_ready(bool ready);
 
     void notify_currentdemand_started();
@@ -210,6 +225,7 @@ public:
 
     EvseState get_current_state();
     sigslot::signal<EvseState> signal_state;
+    sigslot::signal<> signal_reinit_ready;
 
     void inform_new_evse_max_hlc_limits(const types::iso15118::DcEvseMaximumLimits& l);
     types::iso15118::DcEvseMaximumLimits get_evse_max_hlc_limits();
@@ -233,7 +249,7 @@ public:
     void notify_session_stop_res_sent(types::iso15118::SessionStopAction action);
 
     // The EV opened a new V2G session (application protocol negotiated).
-    void notify_hlc_session_started_by_ev();
+    void notify_hlc_session_started_by_ev(bool fake_dc_session);
 
     void set_hlc_charging_active();
     void set_hlc_allow_close_contactor(bool on);
@@ -430,9 +446,9 @@ private:
         std::chrono::time_point<std::chrono::steady_clock> current_drawn_by_vehicle_last_update{};
         ShutdownType shutdown_type{ShutdownType::None};
         ShutdownType last_shutdown_type{ShutdownType::None};
-        int ac_with_soc_timer{3600000};
-        // non standard compliant option: time out after a while and switch back to DC to get SoC update
         bool ac_with_soc_timeout{false};
+        std::optional<std::chrono::steady_clock::time_point> ac_with_soc_deadline;
+        std::uint64_t ac_with_soc_timeout_generation{0};
         bool contactor_welded{false};
         bool switch_3ph1ph_threephase{false};
         bool switch_3ph1ph_threephase_ongoing{false};
@@ -531,6 +547,9 @@ private:
         std::optional<std::chrono::steady_clock::time_point> reinit_deadline;
         EvseState last_state_detect_state_change;
         EvseState last_state;
+        bool reinit_ready_notification_pending{false};
+        bool reinit_ready_hold{false};
+        std::uint64_t reinit_ready_generation{0};
 
         bool pp_warning_printed{false};
         bool no_energy_warning_printed{false};
@@ -561,6 +580,8 @@ private:
         bool dc_statistics_printed{false};
         bool stopping_charging_timeout_handled{false};
         bool reinit_slac_reset_requested{false};
+        bool fake_dc_reinit{false};
+        bool slac_unmatched{false};
 
         types::evse_manager::ChargingPausedEVSEReasons last_charging_paused_evse_reasons;
 
@@ -572,6 +593,7 @@ private:
         // cleared that flag since.
         bool stopping_for_evse_pause{false};
         bool stopping_hlc_stop_requested{false};
+        bool fake_dc_hlc_link_active{false};
         bool d20_pause_cancelled_for_stop{false};
         // How long StoppingCharging waits for the EV before the hard stop; chosen when the state is entered.
         int stopping_charging_timeout_ms{STOPPING_CHARGING_TIMEOUT_MS};
