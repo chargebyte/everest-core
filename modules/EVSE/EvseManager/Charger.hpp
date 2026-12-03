@@ -41,6 +41,7 @@
 #include <sigslot/signal.hpp>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "ErrorHandling.hpp"
@@ -69,11 +70,6 @@ public:
         DC
     };
 
-    struct ReinitConfiguration {
-        std::string state_transition;
-        int duration;
-    };
-
     struct SetupConfig {
         bool has_ventilation{false};
         ChargeMode charge_mode{ChargeMode::AC};
@@ -90,7 +86,7 @@ public:
         int soft_over_current_stale_data_warning_ms{0};
         int state_F_after_fault_ms{0};
         int reinit_duration_ms{0};
-        std::string reinit_method{};
+        types::evse_manager::ReinitStateEnum reinit_method{types::evse_manager::ReinitStateEnum::CPStateF};
         bool fail_on_powermeter_errors{false};
         bool raise_mrec9{false};
         int sleep_before_enabling_pwm_hlc_mode_ms{0};
@@ -168,6 +164,7 @@ public:
     // trigger replug sequence while charging to switch number of phases
     bool switch_three_phases_while_charging(bool n);
     bool start_reinit();
+    bool start_reinit(const types::evse_manager::ReinitConfiguration& configuration);
 
     bool pause_charging();
     bool resume_charging();
@@ -306,7 +303,8 @@ public:
     std::optional<types::evse_manager::StopTransactionReason> get_last_stop_transaction_reason();
 
     void cleanup_transactions_on_startup();
-    EventQueue<CPEvent> bsp_event_queue;
+    using BspEvent = std::variant<CPEvent, RawCPState>;
+    EventQueue<BspEvent> bsp_event_queue;
 
 private:
     utils::Stopwatch stopwatch;
@@ -328,6 +326,7 @@ private:
     bool bcb_toggle_detected();
     bool evse_pause_resumable() const;
     void resume_evse_pause_marker();
+    bool start_reinit_locked(const types::evse_manager::ReinitConfiguration& configuration);
 
     void clear_errors_on_unplug();
 
@@ -346,8 +345,6 @@ private:
     void cp_state_X1();
     void cp_state_E();
     void cp_state_F();
-    void apply_configured_reinit_method();
-    void process_pending_reinit_request();
 
     void process_cp_events_independent(CPEvent cp_event);
     void process_cp_events_state(CPEvent cp_event);
@@ -461,9 +458,11 @@ private:
         bool contactor_welded{false};
         bool switch_3ph1ph_threephase{false};
         bool switch_3ph1ph_threephase_ongoing{false};
-        bool reinit_requested{false};
-        bool reinit_running{false};
-        ReinitConfiguration reinit_config{"CPStateF", 3000};
+        // After StoppingCharging, continue to Reinit or Finished; unset uses the normal pause/finish logic.
+        std::optional<EvseState> stopping_charging_target_state;
+        types::evse_manager::ReinitConfiguration reinit_configuration{types::evse_manager::ReinitStateEnum::CPStateX1,
+                                                                      0};
+        std::optional<RawCPState> last_observed_cp_state;
 
         std::optional<types::units_signed::SignedMeterValue> stop_signed_meter_value;
         std::optional<types::units_signed::SignedMeterValue> start_signed_meter_value;
@@ -474,6 +473,7 @@ private:
     } shared_context;
 
     struct ConfigContext {
+        bool has_ventilation{false};
         // non standard compliant option to enforce HLC in AC mode
         bool ac_enforce_hlc{false};
         // ISO15118-3 SLAC retries: at most C_SEQU_RETRY with 5 percent, then X1 ([V2G3-M06-07]); none without 5
@@ -498,7 +498,7 @@ private:
         // Duration in milliseconds of the reinit state before returning to normal operation
         int reinit_duration_ms{3000};
         // CP state to use during reinitialization
-        std::string reinit_method{"CPStateF"};
+        types::evse_manager::ReinitStateEnum reinit_method{types::evse_manager::ReinitStateEnum::CPStateF};
         // Fail on powermeter errors
         bool fail_on_powermeter_errors{false};
         // Raise MREC9 authorization timeout error
@@ -555,6 +555,7 @@ private:
 
         ShutdownType last_shutdown_type{ShutdownType::None};
         std::chrono::system_clock::time_point current_state_started;
+        std::optional<std::chrono::steady_clock::time_point> reinit_deadline;
         EvseState last_state_detect_state_change;
         EvseState last_state;
 
@@ -585,8 +586,8 @@ private:
         std::chrono::time_point<std::chrono::steady_clock> fatal_error_became_active;
         bool fatal_error_timer_running{false};
         bool dc_statistics_printed{false};
-        bool reinit_timer_active{false};
-        std::chrono::time_point<std::chrono::steady_clock> reinit_deadline;
+        bool stopping_charging_timeout_handled{false};
+        bool reinit_slac_reset_requested{false};
 
         types::evse_manager::ChargingPausedEVSEReasons last_charging_paused_evse_reasons;
 
@@ -599,6 +600,12 @@ private:
         // StoppingCharging was entered for a user pause (flag_paused_by_evse), even if resume_charging() has
         // cleared that flag since.
         bool stopping_for_evse_pause{false};
+        bool stopping_hlc_stop_requested{false};
+        bool d20_pause_cancelled_for_stop{false};
+        bool reinit_cp_transition_started{false};
+        bool reinit_forced_cp_state_observed{false};
+        bool reinit_cp_state_recovered{false};
+        bool reinit_resume_waiting_for_cp_state{false};
         // How long StoppingCharging waits for the EV before the hard stop; chosen when the state is entered.
         int stopping_charging_timeout_ms{STOPPING_CHARGING_TIMEOUT_MS};
 
@@ -719,6 +726,8 @@ protected:
     // provide access for unit tests
     void run_state_machine();
     void process_event(CPEvent event);
+    void process_raw_cp_state(RawCPState state);
+    void process_bsp_events(const std::vector<BspEvent>& events);
     constexpr auto& get_shared_context() {
         return shared_context;
     }

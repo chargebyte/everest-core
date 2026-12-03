@@ -1229,6 +1229,9 @@ void EvseManager::ready() {
         }
     }
 
+    // Keep the latest measured CP state for reinit recovery, including Basic AC sessions without HLC.
+    bsp->signal_raw_cp_state_changed.connect([this](RawCPState state) { charger->bsp_event_queue.push(state); });
+
     // Inform the HLC stack about every measured CP state change. It needs it for the SECC-side CP
     // checks tied to the message sequence (DIN 70121 [V2G-DC-988]: CP State B after
     // PowerDelivery(off)), and on unplug (CP State A, [V2G-DC-962]) it closes the V2G TCP
@@ -1809,7 +1812,7 @@ Charger::SetupConfig EvseManager::get_charger_setup_config(Charger::ChargeMode c
     charger_setup.soft_over_current_stale_data_warning_ms = config.soft_over_current_stale_data_warning_ms;
     charger_setup.state_F_after_fault_ms = config.state_F_after_fault_ms;
     charger_setup.reinit_duration_ms = config.reinit_duration_ms;
-    charger_setup.reinit_method = config.reinit_method;
+    charger_setup.reinit_method = types::evse_manager::string_to_reinit_state_enum(config.reinit_method);
     charger_setup.fail_on_powermeter_errors = config.fail_on_powermeter_errors;
     charger_setup.raise_mrec9 = config.raise_mrec9;
     charger_setup.sleep_before_enabling_pwm_hlc_mode_ms = config.sleep_before_enabling_pwm_hlc_mode_ms;

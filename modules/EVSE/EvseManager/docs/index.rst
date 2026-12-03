@@ -241,6 +241,44 @@ independent of the EV's TCP close. With ``connector_type: cMCS`` a terminated se
 for 5 s instead (IEC 61851-23-3 Table CC.111 t109); a pause keeps the 1.5 s (t717). A ``FAILED_*``
 response switches to X1 at once ([V2G-DC-942]).
 
+Session reinitialization
+========================
+
+The ``reinit_charging_session`` command requests a temporary control-pilot transition without ending the
+charging transaction. If an HLC session is active and not already stopped or paused, EvseManager requests
+HLC stop; otherwise it switches the control pilot to X1 unless the CP oscillator-retain timer is still
+running. Reinit waits for the contactors to open, for active SLAC matching to end, and for any CP
+oscillator-retain timer to expire. If the EV does not stop in time, EvseManager forces the power path off.
+If SLAC does not become unmatched within the additional stop timeout, the session finishes instead of
+remaining in the stopping state indefinitely. The extra timeout is 20 s after the initial stop timeout,
+so this failure path can take up to about 40 s. The ``Reinit`` event is emitted when an accepted
+reinitialization starts, including the graceful HLC stop and safety waits before entering the Reinit
+state. The charger does not emit ``StoppingCharging`` for that same transition. It emits
+``AuthRequired`` after reinitialization completes. If authorization is still valid, no new user
+authorization is needed, and any active transaction continues. If reinitialization is interrupted,
+the session follows its normal finish path, and clients see the subsequent finish events after the
+initial ``Reinit`` event.
+
+When reinitialization returns an AC session to Basic AC (nominal PWM), EvseManager evaluates the
+latest CP state. For X1, an existing C request may be retained because the EV can remain in C without
+generating another state-change event. For E/F transitions, the BSP must report the forced state
+during the reinit sequence, followed by a valid C/D state (D only when ventilation is supported); a
+request from before the forced state is not reused. If the configured duration is too short for the
+BSP to report the forced state, or it is not reported during the sequence, the EV must make a fresh
+B-to-C request. State B waits for a new request. Unplugging or an invalid CP state does not resume
+charging. Resumption uses the regular authorization, energy-availability, error, and contactor checks.
+
+The optional ``ReinitConfiguration`` properties override the module defaults:
+
+* ``state_transition``: ``CPStateE`` (requires BSP support), ``CPStateF``, or ``CPStateX1``.
+* ``duration``: transition duration in milliseconds; zero is allowed.
+
+The defaults are configured with ``reinit_method`` and ``reinit_duration_ms``. A connected EV can also
+be reinitialized from ``Finished`` when no transaction is active. The command is rejected if the EVSE is
+disabled or unplugged, a transaction is still active in ``Finished``, a stop is already terminal or has
+no active authorized transaction, charging is cancelled, a fatal error is active, another reinitialization
+is in progress, or the selected transition is unsupported by the BSP.
+
 Published variables
 ===================
 

@@ -28,6 +28,21 @@
 
 namespace module {
 
+namespace {
+struct ResolvedReinitConfiguration {
+    types::evse_manager::ReinitStateEnum state_transition;
+    int duration;
+};
+
+ResolvedReinitConfiguration resolve_reinit_configuration(const types::evse_manager::ReinitConfiguration& configuration,
+                                                         types::evse_manager::ReinitStateEnum default_state_transition,
+                                                         int default_duration) {
+    return {configuration.state_transition.value_or(default_state_transition),
+            configuration.duration.value_or(default_duration)};
+}
+
+} // namespace
+
 Charger::Charger(const std::unique_ptr<IECStateMachine>& bsp, const std::unique_ptr<ErrorHandling>& error_handling,
                  const std::vector<std::unique_ptr<powermeterIntf>>& r_powermeter_billing,
                  const std::unique_ptr<PersistentStore>& _store,
@@ -109,9 +124,7 @@ void Charger::main_thread() {
 
         const auto events = bsp_event_queue.wait_for(MAINLOOP_UPDATE_RATE);
 
-        for (const auto& event : events) {
-            process_event(event);
-        }
+        process_bsp_events(events);
 
         {
             Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_mainloop);
@@ -170,7 +183,6 @@ void Charger::run_state_machine() {
     // run over state machine loop until current_state does not change anymore
     do {
         mainloop_runs++;
-        process_pending_reinit_request();
         // If a state change happened or an error recovered during a state we reinitialize the state
         bool initialize_state = (internal_context.last_state_detect_state_change not_eq shared_context.current_state) or
                                 (internal_context.last_shutdown_type not_eq shared_context.shutdown_type);
@@ -270,6 +282,7 @@ void Charger::run_state_machine() {
                 shared_context.hlc_d20_dynamic_mode = false;
                 internal_context.d20_pause_requested = false;
                 internal_context.d20_pause_confirmed = false;
+                internal_context.d20_pause_cancelled_for_stop = false;
                 cp_state_X1();
                 // The next PWM enable follows a plug-in (IEC 61851-1 Table A.6 seq. 1/2), not seq. 9.2: the EV has been
                 // in state A and no minimum time in X1 applies.
@@ -749,30 +762,96 @@ void Charger::run_state_machine() {
             break;
 
         case EvseState::Reinit:
+            if (not shared_context.flag_ev_plugged_in || shared_context.flag_disable_requested ||
+                stop_charging_on_fatal_error_internal() || shared_context.flag_externally_cancelled) {
+                internal_context.reinit_deadline.reset();
+                internal_context.reinit_cp_transition_started = false;
+                internal_context.reinit_forced_cp_state_observed = false;
+                internal_context.reinit_cp_state_recovered = false;
+                internal_context.reinit_resume_waiting_for_cp_state = false;
+                shared_context.stopping_charging_target_state = EvseState::Finished;
+                set_state(EvseState::StoppingCharging);
+                break;
+            }
             if (initialize_state) {
                 session_log.evse(false, fmt::format("Reinit sequence started (method: {}, duration: {} ms)",
-                                                    shared_context.reinit_config.state_transition,
-                                                    shared_context.reinit_config.duration));
-                shared_context.reinit_running = true;
-                shared_context.iec_allow_close_contactor = false;
+                                                    types::evse_manager::reinit_state_enum_to_string(
+                                                        shared_context.reinit_configuration.state_transition.value()),
+                                                    shared_context.reinit_configuration.duration.value()));
+                shared_context.hlc_charging_active = false;
                 shared_context.hlc_allow_close_contactor = false;
-                apply_configured_reinit_method();
-                if (shared_context.reinit_config.duration > 0) {
-                    internal_context.reinit_timer_active = true;
-                    internal_context.reinit_deadline = std::chrono::steady_clock::now() +
-                                                       std::chrono::milliseconds(shared_context.reinit_config.duration);
-                } else {
-                    internal_context.reinit_timer_active = false;
+                shared_context.iec_allow_close_contactor = false;
+                shared_context.hlc_charging_terminate_pause = HlcTerminatePause::Unknown;
+                shared_context.hlc_session_paused_by_evse = false;
+                shared_context.hlc_dc_renegotiation = false;
+                shared_context.hlc_d20_active = false;
+                shared_context.hlc_d20_dynamic_mode = false;
+                internal_context.d20_pause_requested = false;
+                internal_context.d20_pause_confirmed = false;
+                internal_context.d20_pause_ramp_start.reset();
+                internal_context.d20_pause_notified = false;
+                internal_context.d20_pause_cancelled_for_stop = false;
+                internal_context.session_stop_pwm_off_deadline.reset();
+                internal_context.t_step_X1_until_unmatched = false;
+                internal_context.t_step_X1_return_state = EvseState::Idle;
+                internal_context.t_step_X1_return_pwm = 0.;
+                internal_context.t_step_EF_return_state = EvseState::Idle;
+                internal_context.t_step_EF_return_pwm = 0.;
+                internal_context.t_step_EF_return_ampere = 0.;
+                internal_context.t_step_ef_x1_pause = false;
+                internal_context.wakeup_link_deadline.reset();
+                shared_context.dlink_established = false;
+                internal_context.reinit_slac_reset_requested = false;
+                internal_context.reinit_deadline =
+                    std::chrono::steady_clock::now() +
+                    std::chrono::milliseconds(shared_context.reinit_configuration.duration.value());
+                internal_context.reinit_cp_transition_started = true;
+
+                switch (shared_context.reinit_configuration.state_transition.value()) {
+                case types::evse_manager::ReinitStateEnum::CPStateE:
+                    cp_state_E();
+                    break;
+                case types::evse_manager::ReinitStateEnum::CPStateF:
+                    cp_state_F();
+                    break;
+                case types::evse_manager::ReinitStateEnum::CPStateX1:
+                    cp_state_X1();
+                    break;
                 }
             }
-
-            if (!internal_context.reinit_timer_active or
-                std::chrono::steady_clock::now() >= internal_context.reinit_deadline) {
-                session_log.evse(false, "Exit reinit");
-                shared_context.reinit_running = false;
-                internal_context.reinit_timer_active = false;
+            if (not initialize_state && internal_context.reinit_deadline.has_value() &&
+                std::chrono::steady_clock::now() >= internal_context.reinit_deadline.value()) {
+                internal_context.reinit_deadline.reset();
+                session_log.evse(false, "Restarting charging negotiation after reinitialization");
                 cp_state_X1();
-                shared_context.current_state = EvseState::WaitingForAuthentication;
+                if (shared_context.reinit_configuration.state_transition ==
+                    types::evse_manager::ReinitStateEnum::CPStateX1) {
+                    signal_slac_start();
+                }
+                shared_context.hlc_charging_active = config_context.charge_mode == ChargeMode::DC;
+                set_state(EvseState::WaitingForAuthentication);
+
+                const auto cp_state = shared_context.last_observed_cp_state;
+                const bool cp_requests_power =
+                    config_context.charge_mode == ChargeMode::AC &&
+                    (cp_state == RawCPState::C || (cp_state == RawCPState::D && config_context.has_ventilation));
+                const auto method = shared_context.reinit_configuration.state_transition.value();
+                const bool forced_state_recovered =
+                    method == types::evse_manager::ReinitStateEnum::CPStateX1 ||
+                    (internal_context.reinit_forced_cp_state_observed && internal_context.reinit_cp_state_recovered);
+                const bool requires_fresh_request_after_forced_state =
+                    method != types::evse_manager::ReinitStateEnum::CPStateX1 &&
+                    not internal_context.reinit_forced_cp_state_observed;
+                const bool valid_cp_state_for_later_resume =
+                    not cp_state.has_value() || (method != types::evse_manager::ReinitStateEnum::CPStateX1 &&
+                                                 internal_context.reinit_forced_cp_state_observed &&
+                                                 (cp_state == RawCPState::E || cp_state == RawCPState::F));
+
+                shared_context.iec_allow_close_contactor = cp_requests_power && forced_state_recovered;
+                internal_context.reinit_resume_waiting_for_cp_state =
+                    config_context.charge_mode == ChargeMode::AC && not requires_fresh_request_after_forced_state &&
+                    valid_cp_state_for_later_resume && not shared_context.iec_allow_close_contactor;
+                internal_context.reinit_cp_transition_started = false;
             }
             break;
 
@@ -1223,11 +1302,13 @@ void Charger::run_state_machine() {
             - DC/AC ISO: Sends a stop request via ISO first.
             - DC/AC ISO: Sends a pause request via ISO first if the user paused the session.
             - BC: Disables PWM, except when the EV paused (state B) and the session continues in ChargingPausedEV
+            - Session reinitialization: Stops the HLC session gracefully and waits for the contactors to open and
+              active SLAC matching to end before continuing with Reinit.
             - After that trigger to stop the charging, it waits for the EV to go to state B (it tracks if the relays
             open up).
             - If they don't after a timeout, it performs a hard stop (open relays, stop DC power supplies)
-            - after charging is stopped, it switches to PausedEVSE/PausedEV or Finished depending on whether it may
-            restart or not (only a short transitional state)
+            - after charging is stopped, it switches to Reinit, PausedEVSE/PausedEV, or Finished depending on the
+            requested target state (only a short transitional state)
             */
         case EvseState::StoppingCharging:
             if (initialize_state) {
@@ -1235,18 +1316,27 @@ void Charger::run_state_machine() {
                 bcb_toggle_reset();
                 shared_context.legacy_wakeup_done = false;
 
-                signal_simple_event(types::evse_manager::SessionEventEnum::StoppingCharging);
+                if (shared_context.stopping_charging_target_state != EvseState::Reinit) {
+                    signal_simple_event(types::evse_manager::SessionEventEnum::StoppingCharging);
+                } else {
+                    session_log.evse(false, "Stopping charging for session reinitialization");
+                }
                 // A scheduled -20 pause that has gone out to the EV is an EVSE pause even if the user resumed since.
-                const bool evse_pause = shared_context.flag_paused_by_evse or internal_context.d20_pause_confirmed;
+                const bool reinit = shared_context.stopping_charging_target_state == EvseState::Reinit;
+                const bool evse_pause =
+                    not reinit and (shared_context.flag_paused_by_evse or internal_context.d20_pause_confirmed);
                 const bool d20_pause_already_notified = internal_context.d20_pause_confirmed;
                 internal_context.d20_pause_requested = false;
                 internal_context.d20_pause_confirmed = false;
                 internal_context.stopping_for_evse_pause = evse_pause;
                 internal_context.stopping_charging_timeout_ms = STOPPING_CHARGING_TIMEOUT_MS;
+                internal_context.stopping_charging_timeout_handled = false;
                 internal_context.d20_pause_ramp_start.reset();
                 internal_context.d20_pause_notified = false;
+                internal_context.stopping_hlc_stop_requested = false;
 
-                if (shared_context.hlc_charging_active) {
+                if (shared_context.hlc_charging_active and
+                    (not reinit or shared_context.hlc_charging_terminate_pause == HlcTerminatePause::Unknown)) {
                     if (shared_context.hlc_d20_active and evse_pause and shared_context.hlc_d20_dynamic_mode) {
                         // [V2G20-2115]: in dynamic control mode the SECC sets the power and may only ask for a pause
                         // at 0 kW. Ramp the output down first; the pause is requested below once no current flows.
@@ -1264,18 +1354,24 @@ void Charger::run_state_machine() {
                     } else {
                         // Request stop via ISO protocol, EV is expected to shut down session
                         signal_hlc_stop_charging();
+                        internal_context.stopping_hlc_stop_requested = true;
                     }
+                } else if (reinit and not internal_context.session_stop_pwm_off_deadline.has_value()) {
+                    cp_state_X1();
                 }
             }
 
             // Basic charging: a pause by the EV keeps the nominal PWM so the EV can resume from ChargingPausedEV.
             // Switching to X1 and back would wake up an EV that went to state B because it is full.
-            if (not shared_context.hlc_charging_active and (initialize_state or shared_context.pwm_running) and
+            if (shared_context.stopping_charging_target_state != EvseState::Reinit and
+                not shared_context.hlc_charging_active and (initialize_state or shared_context.pwm_running) and
                 (stop_ends_session() or stop_is_evse_pause())) {
                 cp_state_X1();
             }
 
             if (internal_context.d20_pause_ramp_start.has_value() and not internal_context.d20_pause_notified and
+                not internal_context.d20_pause_cancelled_for_stop and
+                shared_context.stopping_charging_target_state != EvseState::Reinit and
                 std::fabs(dc_present_current_A.load()) < D20_PAUSE_ZERO_CURRENT_A) {
                 session_log.evse(false, "Output at 0 A: requesting the ISO 15118-20 pause");
                 signal_hlc_pause_charging();
@@ -1285,16 +1381,79 @@ void Charger::run_state_machine() {
                     static_cast<int>(time_in_current_state) + STOPPING_CHARGING_D20_PAUSE_TIMEOUT_MS;
             }
 
+            if (shared_context.stopping_charging_target_state == EvseState::Reinit &&
+                (not shared_context.flag_ev_plugged_in || shared_context.flag_disable_requested ||
+                 shared_context.flag_externally_cancelled || stop_charging_on_fatal_error_internal())) {
+                shared_context.stopping_charging_target_state = EvseState::Finished;
+                internal_context.d20_pause_cancelled_for_stop = internal_context.d20_pause_ramp_start.has_value();
+                if (not shared_context.flag_ev_plugged_in) {
+                    signal_dc_supply_off();
+                    bsp->allow_power_on(false, types::evse_board_support::Reason::PowerOff);
+                }
+                if (not internal_context.session_stop_pwm_off_deadline.has_value() &&
+                    not shared_context.flag_ev_plugged_in) {
+                    cp_state_X1();
+                }
+            }
+
+            if (internal_context.stopping_charging_timeout_handled and
+                shared_context.stopping_charging_target_state == EvseState::Reinit &&
+                (shared_context.matching_started or shared_context.slac_matched) and
+                time_in_current_state > internal_context.stopping_charging_timeout_ms + STOPPING_CHARGING_TIMEOUT_MS) {
+                EVLOG_warning << "StoppingCharging: SLAC did not become unmatched after reinitialization timeout.";
+                shared_context.stopping_charging_target_state = EvseState::Finished;
+            }
+
             // Now the EV is informed and we need to wait until the relays open or a timeout occurs.
-            if (time_in_current_state > internal_context.stopping_charging_timeout_ms) {
+            if (time_in_current_state > internal_context.stopping_charging_timeout_ms and
+                (not internal_context.stopping_charging_timeout_handled or
+                 shared_context.stopping_charging_target_state != EvseState::Reinit)) {
                 EVLOG_warning << "StoppingCharging: EV did not stop within timeout, forcing hard stop.";
                 // Perform hard stop
                 signal_dc_supply_off();
                 bsp->allow_power_on(false, types::evse_board_support::Reason::PowerOff);
+                internal_context.stopping_charging_timeout_handled = true;
+                if (shared_context.stopping_charging_target_state == EvseState::Reinit) {
+                    if (not internal_context.session_stop_pwm_off_deadline.has_value()) {
+                        cp_state_X1();
+                    }
+                    shared_context.hlc_charging_active = false;
+                    shared_context.hlc_charging_terminate_pause = HlcTerminatePause::Unknown;
+                } else if (shared_context.stopping_charging_target_state.has_value()) {
+                    shared_context.stopping_charging_target_state = EvseState::Finished;
+                }
             }
 
             // Relays still closed? Wait here.
             if (not shared_context.contactor_open) {
+                break;
+            }
+
+            if (shared_context.stopping_charging_target_state == EvseState::Finished) {
+                shared_context.stopping_charging_target_state.reset();
+                set_state(EvseState::Finished);
+                break;
+            }
+
+            if (shared_context.stopping_charging_target_state == EvseState::Reinit) {
+                const bool reinit_hlc_stopped =
+                    !shared_context.hlc_charging_active ||
+                    shared_context.hlc_charging_terminate_pause != HlcTerminatePause::Unknown;
+
+                const bool retain_time_elapsed = not internal_context.session_stop_pwm_off_deadline.has_value();
+
+                bool slac_active = shared_context.matching_started or shared_context.slac_matched;
+                if (reinit_hlc_stopped and retain_time_elapsed and slac_active and
+                    not internal_context.reinit_slac_reset_requested) {
+                    internal_context.reinit_slac_reset_requested = true;
+                    signal_slac_reset();
+                    slac_active = shared_context.matching_started or shared_context.slac_matched;
+                }
+
+                if (reinit_hlc_stopped and retain_time_elapsed and not slac_active) {
+                    shared_context.stopping_charging_target_state.reset();
+                    set_state(EvseState::Reinit);
+                }
                 break;
             }
 
@@ -1393,6 +1552,61 @@ void Charger::process_event(CPEvent cp_event) {
     run_state_machine();
 }
 
+void Charger::process_bsp_events(const std::vector<BspEvent>& events) {
+    for (const auto& event : events) {
+        std::visit(
+            [this](const auto& bsp_event) {
+                using Event = std::decay_t<decltype(bsp_event)>;
+                if constexpr (std::is_same_v<Event, CPEvent>) {
+                    process_event(bsp_event);
+                } else {
+                    process_raw_cp_state(bsp_event);
+                }
+            },
+            event);
+    }
+}
+
+void Charger::process_raw_cp_state(RawCPState state) {
+    Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_process_raw_cp_state);
+    shared_context.last_observed_cp_state = state;
+
+    if (shared_context.current_state == EvseState::Reinit && internal_context.reinit_cp_transition_started) {
+        if (state == RawCPState::E || state == RawCPState::F) {
+            internal_context.reinit_forced_cp_state_observed = true;
+            internal_context.reinit_cp_state_recovered = false;
+        } else if (state == RawCPState::B || state == RawCPState::A || state == RawCPState::Disabled) {
+            internal_context.reinit_cp_state_recovered = false;
+        } else if ((state == RawCPState::C || state == RawCPState::D) &&
+                   internal_context.reinit_forced_cp_state_observed) {
+            internal_context.reinit_cp_state_recovered = true;
+        }
+        return;
+    }
+
+    if (config_context.charge_mode == ChargeMode::AC && internal_context.reinit_resume_waiting_for_cp_state &&
+        (shared_context.current_state == EvseState::WaitingForAuthentication ||
+         shared_context.current_state == EvseState::PrepareCharging) &&
+        shared_context.flag_ev_plugged_in) {
+        if (state == RawCPState::B || state == RawCPState::A || state == RawCPState::Disabled) {
+            internal_context.reinit_resume_waiting_for_cp_state = false;
+        } else if (state == RawCPState::E || state == RawCPState::F ||
+                   (state == RawCPState::D && not config_context.has_ventilation)) {
+            internal_context.reinit_resume_waiting_for_cp_state = false;
+        } else if ((shared_context.reinit_configuration.state_transition ==
+                        types::evse_manager::ReinitStateEnum::CPStateX1 ||
+                    internal_context.reinit_forced_cp_state_observed) &&
+                   (state == RawCPState::C || (state == RawCPState::D && config_context.has_ventilation))) {
+            shared_context.iec_allow_close_contactor = true;
+            internal_context.reinit_resume_waiting_for_cp_state = false;
+            session_log.evse(false, "EV requests power after reinitialization");
+        }
+    } else if (internal_context.reinit_resume_waiting_for_cp_state &&
+               shared_context.current_state != EvseState::Reinit) {
+        internal_context.reinit_resume_waiting_for_cp_state = false;
+    }
+}
+
 void Charger::process_cp_events_state(CPEvent cp_event) {
     if (cp_event == CPEvent::CarRequestedPower) {
         internal_context.car_requested_power_at = std::chrono::steady_clock::now();
@@ -1483,6 +1697,11 @@ void Charger::process_cp_events_independent(CPEvent cp_event) {
         // Not in clear_errors_on_unplug(): that also runs when raising this error re-initializes Idle, e.g. for a
         // captive cable locked without an EV plugged in.
         error_handling->clear_connector_lock_confirmation_timeout_error();
+        shared_context.last_observed_cp_state.reset();
+        internal_context.reinit_forced_cp_state_observed = false;
+        internal_context.reinit_cp_state_recovered = false;
+        internal_context.reinit_resume_waiting_for_cp_state = false;
+        internal_context.reinit_cp_transition_started = false;
         break;
     case CPEvent::PowerOff:
         shared_context.contactor_open = true;
@@ -1628,22 +1847,12 @@ void Charger::cp_state_E() {
     bsp->set_cp_state_E();
 }
 
-void Charger::apply_configured_reinit_method() {
-    if (shared_context.reinit_config.state_transition == "CPStateE") {
-        cp_state_E();
-    } else if (shared_context.reinit_config.state_transition == "CPStateX1") {
-        cp_state_X1();
-    } else {
-        cp_state_F();
-    }
-}
-
 void Charger::set_supports_cp_state_E(bool value) {
     supports_cp_state_E = value;
     if (!value and config_context.switch_3ph1ph_cp_state == "E") {
         EVLOG_warning << "Phase switch CP state E configured but BSP does not support CP state E.";
     }
-    if (!value and config_context.reinit_method == "CPStateE") {
+    if (!value and config_context.reinit_method == types::evse_manager::ReinitStateEnum::CPStateE) {
         EVLOG_warning << "Reinit method CPStateE configured but BSP does not support CP state E.";
     }
 }
@@ -1948,52 +2157,91 @@ bool Charger::switch_three_phases_while_charging(bool n) {
 }
 
 bool Charger::start_reinit() {
-    Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_start_reinit);
-
-    if (shared_context.current_state == EvseState::Disabled or shared_context.current_state == EvseState::Idle) {
-        EVLOG_warning << "Rejecting reinit request: no EV plugged in or connector disabled";
-        return false;
-    }
-
-    if (config_context.reinit_method == "CPStateE" and !supports_cp_state_E) {
-        EVLOG_warning << "Reinit requested with CP state E but BSP does not support CP state E.";
-        return false;
-    }
-
-    if (shared_context.reinit_running) {
-        EVLOG_warning << "Skip reinit request. Reinit process already running";
-        return false;
-    }
-
-    shared_context.reinit_config = ReinitConfiguration{config_context.reinit_method, config_context.reinit_duration_ms};
-    shared_context.reinit_requested = true;
-    EVLOG_info << fmt::format("Reinit requested (method: {}, duration: {} ms)",
-                              shared_context.reinit_config.state_transition, shared_context.reinit_config.duration);
-    return true;
+    return start_reinit(types::evse_manager::ReinitConfiguration{});
 }
 
-void Charger::process_pending_reinit_request() {
-    if (!shared_context.reinit_requested) {
-        return;
+bool Charger::start_reinit(const types::evse_manager::ReinitConfiguration& configuration) {
+    Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_start_reinit);
+    return start_reinit_locked(configuration);
+}
+
+bool Charger::start_reinit_locked(const types::evse_manager::ReinitConfiguration& configuration) {
+    if (configuration.duration.has_value() && *configuration.duration < 0) {
+        EVLOG_warning << "Rejecting charging-session reinitialization: duration must not be negative";
+        return false;
+    }
+    const auto resolved_configuration =
+        resolve_reinit_configuration(configuration, config_context.reinit_method, config_context.reinit_duration_ms);
+
+    if (!shared_context.connector_enabled || !shared_context.flag_ev_plugged_in ||
+        shared_context.current_state == EvseState::Idle || shared_context.current_state == EvseState::Disabled) {
+        EVLOG_warning << "Rejecting charging-session reinitialization: no enabled charging session";
+        return false;
     }
 
-    if (shared_context.current_state == EvseState::Charging) {
-        shared_context.current_state = EvseState::StoppingCharging;
+    if (shared_context.flag_disable_requested || shared_context.flag_externally_cancelled ||
+        stop_charging_on_fatal_error_internal() ||
+        (shared_context.current_state == EvseState::Finished && shared_context.flag_transaction_active)) {
+        EVLOG_warning << "Rejecting charging-session reinitialization: charging is cancelled or has a fatal error";
+        return false;
     }
 
-    if (shared_context.slac_matched) {
-        if (!shared_context.reinit_running) {
-            shared_context.reinit_running = true;
+    if (shared_context.current_state == EvseState::Reinit ||
+        (shared_context.current_state == EvseState::StoppingCharging &&
+         (shared_context.stopping_charging_target_state == EvseState::Reinit ||
+          shared_context.stopping_charging_target_state == EvseState::Finished ||
+          !shared_context.flag_transaction_active || !shared_context.flag_authorized))) {
+        EVLOG_warning << "Rejecting charging-session reinitialization: current stop cannot be recovered";
+        return false;
+    }
+
+    if (resolved_configuration.state_transition == types::evse_manager::ReinitStateEnum::CPStateE &&
+        !supports_cp_state_E) {
+        EVLOG_warning << "Rejecting charging-session reinitialization: CP state E is not supported";
+        return false;
+    }
+
+    shared_context.reinit_configuration = {resolved_configuration.state_transition, resolved_configuration.duration};
+    internal_context.reinit_slac_reset_requested = false;
+    internal_context.reinit_cp_transition_started = false;
+    internal_context.reinit_forced_cp_state_observed = false;
+    internal_context.reinit_cp_state_recovered = false;
+    internal_context.reinit_resume_waiting_for_cp_state = false;
+    if (shared_context.current_state == EvseState::StoppingCharging) {
+        const bool hlc_stop_already_requested = internal_context.stopping_hlc_stop_requested;
+        shared_context.stopping_charging_target_state = EvseState::Reinit;
+        internal_context.d20_pause_cancelled_for_stop = internal_context.d20_pause_ramp_start.has_value();
+        internal_context.d20_pause_notified = false;
+        internal_context.stopping_for_evse_pause = false;
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::system_clock::now() - internal_context.current_state_started)
+                                    .count();
+        const int reinit_timeout_ms = static_cast<int>(elapsed_ms) + STOPPING_CHARGING_TIMEOUT_MS;
+        internal_context.stopping_charging_timeout_ms =
+            std::min(internal_context.stopping_charging_timeout_ms, reinit_timeout_ms);
+        internal_context.stopping_charging_timeout_handled = false;
+        if (shared_context.hlc_charging_active and not hlc_stop_already_requested and
+            shared_context.hlc_charging_terminate_pause == HlcTerminatePause::Unknown) {
             signal_hlc_stop_charging();
+            internal_context.stopping_hlc_stop_requested = true;
         }
-        return;
+    } else if (shared_context.current_state == EvseState::Charging ||
+               shared_context.current_state == EvseState::ChargingPausedEV ||
+               shared_context.current_state == EvseState::ChargingPausedEVSE ||
+               shared_context.current_state == EvseState::PrepareCharging ||
+               shared_context.current_state == EvseState::WaitingForAuthentication ||
+               shared_context.current_state == EvseState::T_step_X1 ||
+               shared_context.current_state == EvseState::T_step_EF ||
+               shared_context.current_state == EvseState::SwitchPhases || !shared_context.contactor_open ||
+               internal_context.session_stop_pwm_off_deadline.has_value() || shared_context.matching_started ||
+               shared_context.slac_matched) {
+        shared_context.stopping_charging_target_state = EvseState::Reinit;
+        set_state(EvseState::StoppingCharging);
+    } else {
+        set_state(EvseState::Reinit);
     }
-
-    shared_context.reinit_requested = false;
-    shared_context.reinit_running = true;
-    // Replaces T_step_X1 without running its exit.
-    internal_context.t_step_X1_until_unmatched = false;
-    shared_context.current_state = EvseState::Reinit;
+    signal_simple_event(types::evse_manager::SessionEventEnum::Reinit);
+    return true;
 }
 
 void Charger::setup(const SetupConfig& config) {
@@ -2002,6 +2250,7 @@ void Charger::setup(const SetupConfig& config) {
 
     Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_setup);
     // cache our config variables
+    config_context.has_ventilation = config.has_ventilation;
     config_context.charge_mode = config.charge_mode;
     ac_hlc_enabled_current_session = config_context.ac_hlc_enabled = config.ac_hlc_enabled;
     config_context.ac_hlc_use_5percent = config.ac_hlc_use_5percent;
@@ -2769,6 +3018,10 @@ void Charger::notify_session_stop_res_sent(types::iso15118::SessionStopAction ac
     internal_context.session_stop_pwm_off_deadline = std::chrono::steady_clock::now() + hold;
     session_log.evse(false,
                      fmt::format("X1 in {} ms [{}]", hold.count(), internal_context.session_stop_pwm_off_requirement));
+    if (shared_context.current_state == EvseState::StoppingCharging &&
+        shared_context.stopping_charging_target_state == EvseState::Reinit) {
+        bsp->allow_power_on(false, types::evse_board_support::Reason::PowerOff);
+    }
 }
 
 void Charger::notify_hlc_session_started_by_ev() {
@@ -2793,8 +3046,22 @@ void Charger::dlink_error() {
         // HLC handled the lost link; a later SLAC error routine is a new matching failure ([V2G3-M06-07]).
         shared_context.dlink_established = false;
 
-        if (shared_context.reinit_requested or shared_context.reinit_running) {
-            EVLOG_debug << "Ignoring D-LINK_ERROR.req because reinit is active";
+        if (shared_context.current_state == EvseState::Reinit) {
+            EVLOG_debug << "Ignoring D-LINK_ERROR.req because charging-session reinitialization is active";
+            return;
+        }
+
+        if (shared_context.current_state == EvseState::StoppingCharging &&
+            shared_context.stopping_charging_target_state == EvseState::Reinit) {
+            EVLOG_debug << "Treating D-LINK_ERROR.req as HLC stopped during charging-session reinitialization";
+            shared_context.hlc_charging_active = false;
+            if (config_context.charge_mode == ChargeMode::DC) {
+                signal_dc_supply_off();
+            }
+            bsp->allow_power_on(false, types::evse_board_support::Reason::PowerOff);
+            if (not internal_context.session_stop_pwm_off_deadline.has_value()) {
+                cp_state_X1();
+            }
             return;
         }
 
@@ -2872,17 +3139,24 @@ void Charger::dlink_error() {
                 shared_context.current_state = EvseState::T_step_X1;
                 return;
             }
-        }
-    }
 
-    // [V2G3-M07-10] Gives us two options for nominal PWM mode and HLC in case of error: We choose [V2G3-M07-12]
-    // [V2G3-M07-12] (Don't interrupt basic AC charging just because an error in HLC happend) So we
-    // don't do anything here, SLAC will be notified anyway to reset
-    // [V2G3-M07-04]: With receiving a D-LINK_ERROR.request from HLE in X1 state, the EVSE's
-    // communication node shall perform a state X1 to state E/F to state X1 or X2 transition.
-    if (hlc_use_5percent_current_session) {
-        // In the charging loop or while stopping: the reinit sequence stops the energy transfer first.
-        start_reinit();
+            if (config_context.charge_mode == ChargeMode::DC) {
+                shared_context.hlc_charging_active = false;
+                if (shared_context.current_state == EvseState::Charging ||
+                    shared_context.current_state == EvseState::StoppingCharging) {
+                    // The data link is already gone, so stop DC power before starting the recovery sequence.
+                    signal_dc_supply_off();
+                    bsp->allow_power_on(false, types::evse_board_support::Reason::PowerOff);
+                }
+            }
+
+            if (not start_reinit_locked({})) {
+                EVLOG_warning << "D-LINK_ERROR reinitialization was rejected; ending the charging session";
+                shared_context.stopping_charging_target_state = EvseState::Finished;
+                set_state(EvseState::StoppingCharging);
+            }
+            return;
+        }
     }
 }
 
