@@ -414,10 +414,11 @@ void ISO15118_chargerImpl::handle_no_energy_pause_charging(types::iso15118::NoEn
 bool ISO15118_chargerImpl::handle_update_supported_app_protocols(
     types::iso15118::SupportedAppProtocols& supported_app_protocols) {
     bool rv{true};
-    v2g_ctx->supported_protocols = 0;
+    std::int8_t supported_protocol_mask = 0;
 
     if (supported_app_protocols.app_protocols.empty()) {
         dlog(DLOG_LEVEL_WARNING, "No supported app protocols configured");
+        v2g_ctx->supported_protocols.store(0);
         return true;
     }
 
@@ -448,10 +449,10 @@ bool ISO15118_chargerImpl::handle_update_supported_app_protocols(
            to select the protocol */
         switch (protocol) {
         case types::iso15118::SupportedAppProtocol::DIN70121:
-            v2g_ctx->supported_protocols |= (1 << V2G_PROTO_DIN70121);
+            supported_protocol_mask |= (1 << V2G_PROTO_DIN70121);
             break;
         case types::iso15118::SupportedAppProtocol::ISO15118D2:
-            v2g_ctx->supported_protocols |= (1 << V2G_PROTO_ISO15118_2013);
+            supported_protocol_mask |= (1 << V2G_PROTO_ISO15118_2013);
             break;
         case types::iso15118::SupportedAppProtocol::ISO15118D20:
         default:
@@ -461,10 +462,12 @@ bool ISO15118_chargerImpl::handle_update_supported_app_protocols(
         }
     }
 
-    if (v2g_ctx->supported_protocols == 0) {
+    if (supported_protocol_mask == 0) {
         dlog(DLOG_LEVEL_WARNING, "No supported app protocols provided");
         rv = false;
     }
+
+    v2g_ctx->supported_protocols.store(supported_protocol_mask);
     return rv;
 }
 
