@@ -20,6 +20,7 @@ target_sources(${TEST_TARGET_NAME} PRIVATE
     DerSaeRelayTest.cpp
     GridEventTest.cpp
     AcEvFeedbackTest.cpp
+    SupportedProtocolPolicyTest.cpp
     V2xChargingParametersTest.cpp
     HlcSessionFailedReasonTest.cpp
     ../charger/der_setup.cpp
