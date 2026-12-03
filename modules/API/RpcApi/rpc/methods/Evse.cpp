@@ -8,6 +8,47 @@
 
 namespace methods {
 
+namespace {
+std::optional<types::evse_manager::ReinitConfiguration> parse_reinit_configuration(const nlohmann::json& value) {
+    if (not value.is_object()) {
+        return std::nullopt;
+    }
+
+    types::evse_manager::ReinitConfiguration result;
+    try {
+        for (const auto& [key, setting] : value.items()) {
+            if (key == "state_transition") {
+                if (not setting.is_string()) {
+                    return std::nullopt;
+                }
+                result.state_transition = types::evse_manager::string_to_reinit_state_enum(setting.get<std::string>());
+            } else if (key == "duration") {
+                if (setting.is_number_unsigned()) {
+                    const auto duration = setting.get<uint64_t>();
+                    if (duration > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+                        return std::nullopt;
+                    }
+                    result.duration = static_cast<int32_t>(duration);
+                } else if (setting.is_number_integer()) {
+                    const auto duration = setting.get<int64_t>();
+                    if (duration < 0 or duration > std::numeric_limits<int32_t>::max()) {
+                        return std::nullopt;
+                    }
+                    result.duration = static_cast<int32_t>(duration);
+                } else {
+                    return std::nullopt;
+                }
+            } else {
+                return std::nullopt;
+            }
+        }
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    return result;
+}
+} // namespace
+
 RPCDataTypes::EVSEGetInfoResObj Evse::get_info(const int32_t evse_index) {
     RPCDataTypes::EVSEGetInfoResObj res{};
 
@@ -206,6 +247,61 @@ RPCDataTypes::ErrorResObj Evse::enable_connector(const int32_t evse_index, int c
     return m_request_handler_ptr->enable_connector(evse_index, connector_index, enable, priority);
 }
 
+RPCDataTypes::ErrorResObj Evse::set_ac_session_configuration(int32_t evse_index, nlohmann::json configuration) {
+    if (!m_dataobj.get_evse_store(evse_index)) {
+        return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidEVSEIndex};
+    }
+    try {
+        if (!configuration.is_object()) {
+            return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+        }
+        std::optional<types::evse_manager::ReinitConfiguration> reinit_configuration;
+        std::optional<types::evse_manager::ReinitConfiguration> phase_switch_configuration;
+        for (const auto& [key, value] : configuration.items()) {
+            if (key == "allow_isod20" || key == "allow_isod2" || key == "allow_hlc_fake_dc" ||
+                key == "disable_isod2_fake_dc_after_replug") {
+                if (!value.is_boolean()) {
+                    return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+                }
+            } else if (key == "reinit_configuration" || key == "phase_switch_configuration") {
+                auto parsed = parse_reinit_configuration(value);
+                if (not parsed) {
+                    return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+                }
+                (key == "reinit_configuration" ? reinit_configuration : phase_switch_configuration) = std::move(parsed);
+            } else if (key == "mac_filter") {
+                if (!value.is_array() ||
+                    !std::all_of(value.begin(), value.end(), [](const auto& mac) { return mac.is_string(); })) {
+                    return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+                }
+            } else {
+                return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+            }
+        }
+        types::evse_manager::ACChargingSessionConfiguration internal{};
+        internal.allow_isod20 = configuration.at("allow_isod20").get<bool>();
+        internal.allow_isod2 = configuration.at("allow_isod2").get<bool>();
+        internal.allow_isod2_fake_dc = configuration.at("allow_hlc_fake_dc").get<bool>();
+        if (configuration.contains("disable_isod2_fake_dc_after_replug")) {
+            internal.disable_isod2_fake_dc_after_replug =
+                configuration.at("disable_isod2_fake_dc_after_replug").get<bool>();
+        }
+        if (reinit_configuration) {
+            internal.reinit_configuration = *reinit_configuration;
+        }
+        if (phase_switch_configuration) {
+            internal.phase_switch_configuration =
+                types::evse_manager::PhaseSwitchConfiguration{*phase_switch_configuration};
+        }
+        if (configuration.contains("mac_filter")) {
+            internal.mac_filter = configuration.at("mac_filter").get<std::vector<std::string>>();
+        }
+        return m_request_handler_ptr->set_ac_session_configuration(evse_index, internal);
+    } catch (const std::exception&) {
+        return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+    }
+}
+
 RPCDataTypes::ErrorResObj Evse::reinit_charging_session(int32_t evse_index,
                                                         std::optional<nlohmann::json> reinit_configuration) {
     RPCDataTypes::ErrorResObj res{};
@@ -218,51 +314,12 @@ RPCDataTypes::ErrorResObj Evse::reinit_charging_session(int32_t evse_index,
 
     types::evse_manager::ReinitConfiguration configuration;
     if (reinit_configuration.has_value()) {
-        const auto& json_configuration = reinit_configuration.value();
-        if (not json_configuration.is_object()) {
+        const auto rpc_configuration = parse_reinit_configuration(*reinit_configuration);
+        if (not rpc_configuration) {
             res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
             return res;
         }
-
-        for (const auto& [key, value] : json_configuration.items()) {
-            if (key != "state_transition" and key != "duration") {
-                res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
-                return res;
-            }
-
-            try {
-                if (key == "state_transition") {
-                    if (not value.is_string()) {
-                        res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
-                        return res;
-                    }
-                    configuration.state_transition =
-                        types::evse_manager::string_to_reinit_state_enum(value.get<std::string>());
-                } else {
-                    if (value.is_number_unsigned()) {
-                        const auto duration = value.get<uint64_t>();
-                        if (duration > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
-                            res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
-                            return res;
-                        }
-                        configuration.duration = static_cast<int32_t>(duration);
-                    } else if (value.is_number_integer()) {
-                        const auto duration = value.get<int64_t>();
-                        if (duration < 0 or duration > std::numeric_limits<int32_t>::max()) {
-                            res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
-                            return res;
-                        }
-                        configuration.duration = static_cast<int32_t>(duration);
-                    } else {
-                        res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
-                        return res;
-                    }
-                }
-            } catch (const std::exception&) {
-                res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
-                return res;
-            }
-        }
+        configuration = *rpc_configuration;
     }
 
     return m_request_handler_ptr->reinit_charging_session(evse_index, configuration);

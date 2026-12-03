@@ -52,7 +52,7 @@ protected:
     int test_port = 8080;
 
     void SetUp() override {
-        ws_server = std::make_unique<WebSocketServer>(false, test_port, "lo");
+        ws_server = std::make_unique<WebSocketServer>(false, test_port, "127.0.0.1");
         lws_set_log_level(LLL_ERR | LLL_WARN, NULL);
 
         ws_server->on_client_connected = [this](const TransportInterface::ClientId& client_id,
@@ -164,16 +164,16 @@ TEST_F(WebSocketServerTest, WebSocketServerStarts) {
 
 // Test: Connect WebSocket client to server
 TEST_F(WebSocketServerTest, ClientCanConnect) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
 }
 
 // Test: Connect several WebSocket clients to server
 TEST_F(WebSocketServerTest, MultipleClientsCanConnect) {
-    WebSocketTestClient client1("localhost", test_port);
-    WebSocketTestClient client2("localhost", test_port);
-    WebSocketTestClient client3("localhost", test_port);
+    WebSocketTestClient client1("127.0.0.1", test_port);
+    WebSocketTestClient client2("127.0.0.1", test_port);
+    WebSocketTestClient client3("127.0.0.1", test_port);
 
     ASSERT_TRUE(client1.connect());
     ASSERT_TRUE(client2.connect());
@@ -190,7 +190,7 @@ TEST_F(WebSocketServerTest, MultipleClientsCanConnect) {
 
 // Test: Client can send data to server
 TEST_F(WebSocketServerTest, ClientCanSendAndReceiveData) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
 
@@ -207,7 +207,7 @@ TEST_F(WebSocketServerTest, ClientCanSendAndReceiveData) {
 
 // Test: Server can send data to client
 TEST_F(WebSocketServerTest, ServerCanSendDataToClient) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
 
@@ -221,7 +221,7 @@ TEST_F(WebSocketServerTest, ServerCanSendDataToClient) {
 }
 
 TEST_F(WebSocketServerTest, ConcurrentSendersDeliverEveryQueuedMessage) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
 
@@ -252,7 +252,7 @@ TEST_F(WebSocketServerTest, ConcurrentSendersDeliverEveryQueuedMessage) {
 
 // Test: Server kills client connection
 TEST_F(WebSocketServerTest, ServerCanKillClientConnection) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
 
@@ -288,7 +288,7 @@ protected:
 };
 
 TEST_P(WebSocketServerQueueTest, AcceptsMessageCountBoundaryAndPreservesOrder) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(connect_paused(client));
     const auto id = get_connected_clients().back();
     for (std::size_t i = 0; i < WebSocketServerTestAccess::message_limit(); ++i) {
@@ -303,7 +303,7 @@ TEST_P(WebSocketServerQueueTest, AcceptsMessageCountBoundaryAndPreservesOrder) {
 }
 
 TEST_P(WebSocketServerQueueTest, AcceptsPayloadByteBoundaryAndReleasesAccounting) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(connect_paused(client));
     const auto id = get_connected_clients().back();
     const TransportInterface::Data payload(WebSocketServerTestAccess::payload_limit(), 'a');
@@ -316,7 +316,7 @@ TEST_P(WebSocketServerQueueTest, AcceptsPayloadByteBoundaryAndReleasesAccounting
 }
 
 TEST_P(WebSocketServerQueueTest, ClosesOnMessageCountOverflowIncludingEmptyMessages) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(connect_paused(client));
     const auto id = get_connected_clients().back();
     for (std::size_t i = 0; i <= WebSocketServerTestAccess::message_limit(); ++i) {
@@ -332,7 +332,7 @@ TEST_P(WebSocketServerQueueTest, ClosesOnMessageCountOverflowIncludingEmptyMessa
 }
 
 TEST_P(WebSocketServerQueueTest, ClosesOnPayloadByteOverflow) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(connect_paused(client));
     const auto id = get_connected_clients().back();
     const TransportInterface::Data payload(WebSocketServerTestAccess::payload_limit() / 2, 'a');
@@ -345,7 +345,7 @@ TEST_P(WebSocketServerQueueTest, ClosesOnPayloadByteOverflow) {
 }
 
 TEST_P(WebSocketServerQueueTest, RejectsOversizedMessageAndAllowsFreshConnection) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(connect_paused(client));
     const auto id = get_connected_clients().back();
     enqueue(id, TransportInterface::Data(WebSocketServerTestAccess::payload_limit() + 1, 'a'));
@@ -353,7 +353,7 @@ TEST_P(WebSocketServerQueueTest, RejectsOversizedMessageAndAllowsFreshConnection
     resume_server();
     ASSERT_TRUE(wait_for_client_count(0, CLIENT_DISCONNECTION_TIMEOUT));
 
-    WebSocketTestClient replacement("localhost", test_port);
+    WebSocketTestClient replacement("127.0.0.1", test_port);
     ASSERT_TRUE(replacement.connect());
     ASSERT_TRUE(wait_for_client_count(1, CLIENT_REGISTRATION_TIMEOUT));
     ASSERT_TRUE(replacement.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
@@ -369,13 +369,13 @@ INSTANTIATE_TEST_SUITE_P(SendPaths, WebSocketServerQueueTest, ::testing::Bool(),
                          });
 
 TEST_F(WebSocketServerTest, BroadcastOverflowClosesOnlyTheOverloadedClient) {
-    WebSocketTestClient healthy("localhost", test_port);
+    WebSocketTestClient healthy("127.0.0.1", test_port);
     ASSERT_TRUE(healthy.connect());
     ASSERT_TRUE(wait_for_client_count(1, CLIENT_REGISTRATION_TIMEOUT));
     ASSERT_TRUE(healthy.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
     pause_server_on_connect();
-    WebSocketTestClient overloaded("localhost", test_port);
+    WebSocketTestClient overloaded("127.0.0.1", test_port);
     ASSERT_TRUE(overloaded.connect());
     ASSERT_TRUE(wait_for_service_pause());
     const auto overloaded_id = get_connected_clients().back();
@@ -392,7 +392,7 @@ TEST_F(WebSocketServerTest, BroadcastOverflowClosesOnlyTheOverloadedClient) {
 TEST_F(WebSocketServerTest, PausedReaderReceivesBufferedMessagesExactlyOnce) {
     constexpr std::chrono::milliseconds EXTRA_MESSAGE_OBSERVATION_TIMEOUT{50};
     pause_server_on_connect();
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(wait_for_service_pause());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
@@ -416,7 +416,7 @@ TEST_F(WebSocketServerTest, PausedReaderReceivesBufferedMessagesExactlyOnce) {
 
 TEST_F(WebSocketServerTest, ForcedCloseDoesNotWaitForPausedReader) {
     pause_server_on_connect();
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(wait_for_service_pause());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
@@ -434,7 +434,7 @@ TEST_F(WebSocketServerTest, ForcedCloseDoesNotWaitForPausedReader) {
 
 TEST_F(WebSocketServerTest, ShutdownClearsQueuedMessagesAndPendingCloses) {
     pause_server_on_connect();
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(wait_for_service_pause());
     const auto id = get_connected_clients().back();
@@ -445,7 +445,7 @@ TEST_F(WebSocketServerTest, ShutdownClearsQueuedMessagesAndPendingCloses) {
     EXPECT_EQ(ws_server->connections_count(), 0);
     EXPECT_TRUE(wait_for_client_count(0, CLIENT_DISCONNECTION_TIMEOUT));
     ASSERT_TRUE(ws_server->start_server());
-    WebSocketTestClient replacement("localhost", test_port);
+    WebSocketTestClient replacement("127.0.0.1", test_port);
     ASSERT_TRUE(replacement.connect());
     ASSERT_TRUE(wait_for_client_count(1, CLIENT_REGISTRATION_TIMEOUT));
     ws_server->send_data(get_connected_clients().back(), {'x'});

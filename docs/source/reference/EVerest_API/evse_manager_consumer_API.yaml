@@ -2505,6 +2505,9 @@ components:
       type: object
       additionalProperties: true
       properties:
+        mac:
+          description: EV MAC address learned during SLAC
+          type: string
         soc:
           description: State of charge of the vehicle's battery in percent
           type: number
@@ -2672,7 +2675,8 @@ components:
         - ChargingStarted: DC: CurrentDemand has started. AC: Auth is ok and car requested power (state C/D)
         - ChargingPausedEV: Signaled when charging is paused by the EV
         - ChargingPausedEVSE: Signaled when charging is paused by the EVSE
-        - StoppingCharging: EVSE has started to stop the charging process. DC: CurrentDemand has finished, now doing WeldingCheck etc, AC: Wait for car to return to state B or A
+        - StoppingCharging: EVSE is stopping. DC: CurrentDemand ended; WeldingCheck follows. AC: Wait for state B/A.
+          Not emitted when stopping only to reinitialize the session.
         - ChargingFinished: Charging is finished. Essentially the same as TransactionFinished, but emitted for clarity
         - TransactionFinished: Signaled when the transaction finished. Transaction finishes at the point where one of the preconditions for charging irrevocably becomes false: When a user swipes to stop the transaction and the stop is authorized.
         - SessionFinished: Session finishes at the point that the EVSE is available again (no cable plugged)
@@ -2681,7 +2685,7 @@ components:
         - PluginTimeout: Signaled when an EV has been Plugged in but no authorization is present within specified ConnectionTimeout
         - SwitchingPhases: Signals that 1ph/3ph switching was started on AC charging
         - SessionResumed: Signaled when a session is resumed at startup (e.g. because of previous powerloss)
-        - Reinit: Signaled when a charging session reinitialization sequence has started
+        - Reinit: Reinitialization starts, including its graceful stop and safety waits.
       type: string
       enum:
         - Authorized

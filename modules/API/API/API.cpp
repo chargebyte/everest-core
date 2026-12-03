@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
 #include "API.hpp"
+#include "SelectedProtocolValue.hpp"
 #include <everest/external_energy_limits/external_energy_limits.hpp>
 #include <everest/utils/yaml_loader.hpp>
 #include <utils/date.hpp>
@@ -382,9 +383,9 @@ void API::init() {
         });
 
         std::string var_selected_protocol = var_base + "selected_protocol";
-        evse->subscribe_selected_protocol([this, var_selected_protocol](const std::string& selected_protocol) {
-            this->selected_protocol = selected_protocol;
-        });
+        auto selected_protocol = std::make_shared<SelectedProtocolValue>();
+        evse->subscribe_selected_protocol(
+            [selected_protocol](const std::string& protocol) { selected_protocol->set(protocol); });
 
         evse->subscribe_error(
             "evse_manager/Inoperative",
@@ -394,20 +395,20 @@ void API::init() {
         std::string var_datetime = var_base + "datetime";
         std::string var_session_info = var_base + "session_info";
         std::string var_logging_path = var_base + "logging_path";
-        this->api_threads.push_back(std::thread(
-            [this, var_datetime, var_session_info, var_hw_caps, var_selected_protocol, &session_info, &hw_caps]() {
-                auto next_tick = std::chrono::steady_clock::now();
-                while (this->running) {
-                    std::string datetime_str = Everest::Date::to_rfc3339(date::utc_clock::now());
-                    this->mqtt.publish(var_datetime, datetime_str);
-                    this->mqtt.publish(var_session_info, *session_info);
-                    this->mqtt.publish(var_hw_caps, hw_caps);
-                    this->mqtt.publish(var_selected_protocol, this->selected_protocol);
+        this->api_threads.push_back(std::thread([this, var_datetime, var_session_info, var_hw_caps,
+                                                 var_selected_protocol, selected_protocol, &session_info, &hw_caps]() {
+            auto next_tick = std::chrono::steady_clock::now();
+            while (this->running) {
+                std::string datetime_str = Everest::Date::to_rfc3339(date::utc_clock::now());
+                this->mqtt.publish(var_datetime, datetime_str);
+                this->mqtt.publish(var_session_info, *session_info);
+                this->mqtt.publish(var_hw_caps, hw_caps);
+                this->mqtt.publish(var_selected_protocol, selected_protocol->get());
 
-                    next_tick += NOTIFICATION_PERIOD;
-                    std::this_thread::sleep_until(next_tick);
-                }
-            }));
+                next_tick += NOTIFICATION_PERIOD;
+                std::this_thread::sleep_until(next_tick);
+            }
+        }));
 
         evse->subscribe_session_event(
             [this, var_session_info, var_logging_path, &session_info](types::evse_manager::SessionEvent session_event) {
@@ -597,6 +598,18 @@ void API::init() {
 
             this->evse_manager_check.wait_ready();
             evse->call_reinit_charging_session(reinit_configuration);
+        });
+
+        std::string cmd_set_ac_cfg = cmd_base + "set_ac_charging_session_configuration";
+        this->mqtt.subscribe(cmd_set_ac_cfg, [this, &evse](const std::string& data) {
+            try {
+                const auto cfg = json::parse(data).get<types::evse_manager::ACChargingSessionConfiguration>();
+                this->evse_manager_check.wait_ready();
+                evse->call_set_ac_charging_session_configuration(cfg);
+            } catch (const std::exception& e) {
+                EVLOG_error << "set_ac_charging_session_configuration: Cannot parse argument, command ignored: "
+                            << e.what();
+            }
         });
 
         // Check if a uk_random_delay is connected that matches this evse_manager

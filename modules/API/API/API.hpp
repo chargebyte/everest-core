@@ -207,7 +207,6 @@ private:
 
     std::list<std::unique_ptr<SessionInfo>> info;
     std::list<std::string> hw_capabilities_str;
-    std::string selected_protocol;
     json charger_information;
     std::unique_ptr<LimitDecimalPlaces> limit_decimal_places;
 
