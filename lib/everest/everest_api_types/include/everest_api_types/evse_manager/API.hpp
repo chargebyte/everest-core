@@ -67,6 +67,7 @@ enum class SessionEventEnum {
     PluginTimeout,
     SwitchingPhases,
     SessionResumed,
+    Reinit,
 };
 
 enum class PauseChargingEVSEReasonEnum {
@@ -304,6 +305,7 @@ enum class EvseStateEnum {
     Unplugged,
     Disabled,
     Preparing,
+    Reinit,
     AuthRequired,
     ChargingPausedEV,
     ChargingPausedEVSE,

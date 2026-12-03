@@ -21,6 +21,17 @@ constexpr std::string_view session_info_without_reserved = R"({
 
 } // namespace
 
+TEST(evse_manager, session_info_reinit_state_round_trips) {
+    SessionInfo info{};
+    info.state = EvseStateEnum::Reinit;
+
+    const auto payload = nlohmann::json::parse(serialize(info));
+    EXPECT_EQ(payload.at("state"), "Reinit");
+    SessionInfo result;
+    ASSERT_TRUE(everest::lib::API::deserialize(payload.dump(), result));
+    EXPECT_EQ(result.state, EvseStateEnum::Reinit);
+}
+
 TEST(evse_manager, session_info_without_reserved_defaults_to_false) {
     SessionInfo result;
     result.reserved = true;

@@ -326,6 +326,9 @@ void to_json(json& j, SessionEventEnum const& k) noexcept {
     case SessionEventEnum::SessionResumed:
         j = "SessionResumed:";
         return;
+    case SessionEventEnum::Reinit:
+        j = "Reinit";
+        return;
     }
 
     j = "INVALID_VALUE__everest::lib::API::V1_0::types::evse_manger::SessionEventEnum";
@@ -411,6 +414,10 @@ void from_json(json const& j, SessionEventEnum& k) {
     }
     if (s == "SessionResumed:") {
         k = SessionEventEnum::SessionResumed;
+        return;
+    }
+    if (s == "Reinit") {
+        k = SessionEventEnum::Reinit;
         return;
     }
 
@@ -1416,6 +1423,9 @@ void to_json(json& j, EvseStateEnum const& k) noexcept {
     case EvseStateEnum::Preparing:
         j = "Preparing";
         return;
+    case EvseStateEnum::Reinit:
+        j = "Reinit";
+        return;
     case EvseStateEnum::AuthRequired:
         j = "AuthRequired";
         return;
@@ -1460,6 +1470,10 @@ void from_json(json const& j, EvseStateEnum& k) {
     }
     if (s == "Preparing") {
         k = EvseStateEnum::Preparing;
+        return;
+    }
+    if (s == "Reinit") {
+        k = EvseStateEnum::Reinit;
         return;
     }
     if (s == "AuthRequired") {
