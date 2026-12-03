@@ -39,6 +39,25 @@ TEST(EvseStateConversionTest, ReinitCanBeSerializedInStatusChangedPayload) {
     EXPECT_EQ(payload["evse_status"]["state"], "Reinit");
 }
 
+TEST(EvseMethodTest, InvalidReinitConfigurationReturnsInvalidParameter) {
+    data::DataStoreCharger data_store;
+    data_store.evses.emplace_back(std::make_unique<data::DataStoreEvse>());
+    RPCDataTypes::EVSEInfoObj evse_info;
+    evse_info.index = 1;
+    data_store.evses.front()->evseinfo.set_data(evse_info);
+    methods::Evse evse(data_store, std::make_unique<RequestHandlerDummy>(data_store));
+
+    const auto set_result = evse.set_ac_session_configuration(
+        1, nlohmann::json{{"allow_isod20", true},
+                          {"allow_isod2", true},
+                          {"allow_hlc_fake_dc", false},
+                          {"reinit_configuration", {{"state_transition", "not-a-state"}}}});
+    EXPECT_EQ(set_result.error, RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter);
+
+    const auto reinit_result = evse.reinit_charging_session(1, nlohmann::json{{"state_transition", "not-a-state"}});
+    EXPECT_EQ(reinit_result.error, RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter);
+}
+
 class RpcHandlerTest : public ::testing::Test {
 protected:
     static constexpr std::chrono::seconds CLIENT_HANDSHAKE_TIMEOUT{10};
@@ -47,7 +66,7 @@ protected:
     int test_port = 0;
     void SetUp() override {
         // Start the WebSocket server
-        auto websocket_server = std::make_shared<server::WebSocketServer>(false, 0, "lo");
+        auto websocket_server = std::make_shared<server::WebSocketServer>(false, 0, "127.0.0.1");
         lws_set_log_level(LLL_ERR | LLL_WARN, NULL);
 
         // Create RpcHandler instance. Move the transport interfaces and request handler to the RpcHandler
@@ -75,8 +94,8 @@ protected:
         charger_info.vendor = "Test Vendor";
         data_store.chargerinfo.set_data(charger_info);
         data_store.everest_version = "2025.1.0";
-        // Properly initialize EVSE objects
         data_store.evses.emplace_back(std::make_unique<data::DataStoreEvse>());
+        data_store.evses.front()->evseinfo.set_index(1);
     }
 
     void send_req_and_validate_res(WebSocketTestClient& client, const nlohmann::json& request,
@@ -119,7 +138,7 @@ protected:
 
 // Test: Connect to WebSocket server and check if API.Hello timeout occurs
 TEST_F(RpcHandlerTest, ApiHelloTimeout) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     const auto connect_start = std::chrono::steady_clock::now();
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
@@ -131,7 +150,7 @@ TEST_F(RpcHandlerTest, ApiHelloTimeout) {
 
 // Test: Connect to WebSocket server and send API.Hello request
 TEST_F(RpcHandlerTest, ApiHelloReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -159,7 +178,7 @@ TEST_F(RpcHandlerTest, ApiHelloReq) {
 
 // Test: Connect to WebSocket server and send EVSEInfo request
 TEST_F(RpcHandlerTest, ChargePointGetEVSEInfosReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -205,7 +224,7 @@ TEST_F(RpcHandlerTest, ChargePointGetEVSEInfosReq) {
 
 // Test: Connect to WebSocket server and send ChargePoint.GetActiveErrors request
 TEST_F(RpcHandlerTest, ChargePointGetActiveErrorsReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -307,7 +326,7 @@ TEST_F(RpcHandlerTest, ChargePointGetActiveErrorsReq) {
 
 // Test: Connect to WebSocket server and send EVSE.Infos request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseGetEVSEInfosReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -367,7 +386,7 @@ TEST_F(RpcHandlerTest, EvseGetEVSEInfosReq) {
 
 // Test: Connect to WebSocket server and send Evse.GetStatusReq request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseGetStatusReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
     // Set up the requests
@@ -389,7 +408,7 @@ TEST_F(RpcHandlerTest, EvseGetStatusReq) {
     evse_status.active_connector_index = 1;
     evse_status.error_present = false;
     evse_status.charge_protocol = types::json_rpc_api::ChargeProtocolEnum::ISO15118; ///< charge_protocol
-    evse_status.state = types::json_rpc_api::EVSEStateEnum::Charging;
+    evse_status.state = types::json_rpc_api::EVSEStateEnum::Reinit;
     evse_status.ac_charge_status.emplace().evse_active_phase_count = 3;
 
     // Set up the expected responses
@@ -419,7 +438,7 @@ TEST_F(RpcHandlerTest, EvseGetStatusReq) {
 
 // Test: Connect to WebSocket server and send EVSE.GetHardwareCapabilities request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseGetHardwareCapabilitiesReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -471,7 +490,7 @@ TEST_F(RpcHandlerTest, EvseGetHardwareCapabilitiesReq) {
 
 // Test: Connect to WebSocket server and send EVSE.SetChargingAllowed request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseSetChargingAllowedReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -519,7 +538,7 @@ TEST_F(RpcHandlerTest, EvseSetChargingAllowedReq) {
 
 // Test: Connect to WebSocket server and send EVSE.MeterData request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseMeterDataReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -567,7 +586,7 @@ TEST_F(RpcHandlerTest, EvseMeterDataReq) {
 
 // Test: Connect to WebSocket server and send EVSE.SetACCharging request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseSetACChargingReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -593,7 +612,7 @@ TEST_F(RpcHandlerTest, EvseSetACChargingReq) {
 
 // Test: Connect to WebSocket server and send EVSE.SetACChargingCurrent request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseSetACChargingCurrentReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -640,7 +659,7 @@ TEST_F(RpcHandlerTest, EvseSetACChargingCurrentReq) {
 
 // Test: Connect to WebSocket server and send EVSE.SetACChargingPhaseCount request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseSetACChargingPhaseCountReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -693,7 +712,7 @@ TEST_F(RpcHandlerTest, EvseSetACChargingPhaseCountReq) {
 // Test: Connect to WebSocket server and send EVSE.SetACChargingPhaseCount request with invalid phases and disabled
 // phase switching
 TEST_F(RpcHandlerTest, EvseSetACChargingPhaseCountReqBadCases) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -768,7 +787,7 @@ TEST_F(RpcHandlerTest, EvseSetACChargingPhaseCountReqBadCases) {
 
 // Test: Connect to WebSocket server and send EVSE.SetDCCharging request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseSetDCChargingReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -792,7 +811,7 @@ TEST_F(RpcHandlerTest, EvseSetDCChargingReq) {
 
 // Test: Connect to WebSocket server and send EVSE.SetDCChargingPower request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseSetDCChargingPowerReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -830,7 +849,7 @@ TEST_F(RpcHandlerTest, EvseSetDCChargingPowerReq) {
 
 // Test: Connect to WebSocket server and send EVSE.EnableConnector request with valid and invalid index
 TEST_F(RpcHandlerTest, EvseEnableConnectorReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 
@@ -876,11 +895,90 @@ TEST_F(RpcHandlerTest, EvseEnableConnectorReq) {
                               expected_error_invalid_connector_index, is_key_value_in_json_rpc_result);
 }
 
+TEST_F(RpcHandlerTest, EvseSetACSessionConfiguration) {
+    WebSocketTestClient client("127.0.0.1", test_port);
+    ASSERT_TRUE(client.connect());
+    ASSERT_TRUE(client.wait_until_connected(std::chrono::seconds(2)));
+    client.send_api_hello_req();
+    client.wait_for_data(std::chrono::seconds(1));
+
+    nlohmann::json configuration = {
+        {"allow_isod20", true},
+        {"allow_isod2", false},
+        {"allow_hlc_fake_dc", true},
+        {"disable_isod2_fake_dc_after_replug", true},
+        {"reinit_configuration", {{"state_transition", "CPStateF"}, {"duration", 9}}},
+        {"phase_switch_configuration", {{"state_transition", "CPStateF"}, {"duration", 42}}},
+        {"mac_filter", {"AA:BB:CC"}}};
+    const types::json_rpc_api::ErrorResObj success{RPCDataTypes::ResponseErrorEnum::NoError};
+    const types::json_rpc_api::ErrorResObj invalid{RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter};
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.SetACSessionConfiguration",
+                                                      {{"evse_index", 1}, {"ac_session_configuration", configuration}},
+                                                      1),
+                              create_json_rpc_response(success, 1));
+    const auto& actual = RequestHandlerDummy::last_ac_session_configuration;
+    EXPECT_TRUE(actual.allow_isod20);
+    EXPECT_FALSE(actual.allow_isod2);
+    EXPECT_TRUE(actual.allow_isod2_fake_dc);
+    EXPECT_TRUE(actual.disable_isod2_fake_dc_after_replug);
+    ASSERT_TRUE(actual.reinit_configuration.has_value());
+    EXPECT_EQ(actual.reinit_configuration->state_transition, types::evse_manager::ReinitStateEnum::CPStateF);
+    EXPECT_EQ(actual.reinit_configuration->duration, 9);
+    ASSERT_TRUE(actual.phase_switch_configuration.has_value());
+    EXPECT_EQ(actual.phase_switch_configuration->reinit_configuration.state_transition,
+              types::evse_manager::ReinitStateEnum::CPStateF);
+    EXPECT_EQ(actual.phase_switch_configuration->reinit_configuration.duration, 42);
+    ASSERT_TRUE(actual.mac_filter.has_value());
+    EXPECT_EQ(actual.mac_filter->at(0), "AA:BB:CC");
+
+    const nlohmann::json base = {{"allow_isod20", true}, {"allow_isod2", false}, {"allow_hlc_fake_dc", true}};
+    const std::vector<nlohmann::json> invalid_configurations = {
+        nlohmann::json::object(),
+        nullptr,
+        5,
+        {{"allow_isod20", true}, {"allow_isod2", false}},
+        {{"allow_isod20", nullptr}, {"allow_isod2", false}, {"allow_hlc_fake_dc", true}},
+        {{"allow_isod20", true}, {"allow_isod2", false}, {"allow_hlc_fake_dc", true}, {"unknown", 1}},
+        {{"allow_isod20", true},
+         {"allow_isod2", false},
+         {"allow_hlc_fake_dc", true},
+         {"reinit_configuration", {{"state_transition", "invalid"}}}},
+        {{"allow_isod20", true},
+         {"allow_isod2", false},
+         {"allow_hlc_fake_dc", true},
+         {"reinit_configuration", {{"duration", 2147483648ULL}}}},
+        {{"allow_isod20", true}, {"allow_isod2", false}, {"allow_hlc_fake_dc", true}, {"mac_filter", {1}}}};
+    int id = 10;
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.SetACSessionConfiguration",
+                                                      {{"evse_index", 1}, {"ac_session_configuration", base}}, id),
+                              create_json_rpc_response(success, id));
+    EXPECT_FALSE(RequestHandlerDummy::last_ac_session_configuration.reinit_configuration.has_value());
+    EXPECT_FALSE(RequestHandlerDummy::last_ac_session_configuration.disable_isod2_fake_dc_after_replug);
+    ++id;
+    for (const auto& invalid_configuration : invalid_configurations) {
+        send_req_and_validate_res(
+            client,
+            create_json_rpc_request("EVSE.SetACSessionConfiguration",
+                                    {{"evse_index", 1}, {"ac_session_configuration", invalid_configuration}}, id),
+            create_json_rpc_response(invalid, id));
+        ++id;
+    }
+
+    configuration["phase_switch_configuration"]["duration"] = -1;
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.SetACSessionConfiguration",
+                                                      {{"evse_index", 1}, {"ac_session_configuration", configuration}},
+                                                      2),
+                              create_json_rpc_response(invalid, 2));
+}
+
 // Test: Connect to WebSocket server and send EVSE.ReinitChargingSession requests with and without configuration
 TEST_F(RpcHandlerTest, EvseReinitChargingSessionReq) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
-    ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
+    ASSERT_TRUE(client.wait_until_connected(std::chrono::seconds(2)));
 
     const nlohmann::json reinit_with_defaults =
         create_json_rpc_request("EVSE.ReinitChargingSession", {{"evse_index", 1}}, 1);
@@ -912,6 +1010,19 @@ TEST_F(RpcHandlerTest, EvseReinitChargingSessionReq) {
     EXPECT_FALSE(RequestHandlerDummy::last_reinit_configuration.state_transition.has_value());
     EXPECT_FALSE(RequestHandlerDummy::last_reinit_configuration.duration.has_value());
 
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.ReinitChargingSession",
+                                                      {{"evse_index", 1}, {"reinit_configuration", nullptr}}, 10),
+                              create_json_rpc_response(result, 10));
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.ReinitChargingSession", nlohmann::json::array({1}), 11),
+                              create_json_rpc_response(result, 11));
+    send_req_and_validate_res(
+        client,
+        create_json_rpc_request("EVSE.ReinitChargingSession", nlohmann::json::array({1, {{"duration", 0}}}), 12),
+        create_json_rpc_response(result, 12));
+    EXPECT_EQ(RequestHandlerDummy::last_reinit_configuration.duration, 0);
+
     send_req_and_validate_res(client, reinit_with_configuration, create_json_rpc_response(result, 2));
     ASSERT_TRUE(RequestHandlerDummy::last_reinit_configuration.state_transition.has_value());
     EXPECT_EQ(*RequestHandlerDummy::last_reinit_configuration.state_transition,
@@ -935,9 +1046,9 @@ TEST_F(RpcHandlerTest, EvseReinitChargingSessionReq) {
 
 TEST_F(RpcHandlerTest, EvseReinitChargingSessionReqInBatchWithOmittedConfiguration) {
     RequestHandlerDummy::last_reinit_configuration = {};
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
-    ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
+    ASSERT_TRUE(client.wait_until_connected(std::chrono::seconds(2)));
     client.send_api_hello_req();
     ASSERT_FALSE(client.wait_for_data(std::chrono::seconds(1)).empty());
 
@@ -957,7 +1068,7 @@ TEST_F(RpcHandlerTest, EvseReinitChargingSessionReqInBatchWithOmittedConfigurati
 
 // Test: Connect to WebSocket server and send invalid request
 TEST_F(RpcHandlerTest, InvalidRequest) {
-    WebSocketTestClient client("localhost", test_port);
+    WebSocketTestClient client("127.0.0.1", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(CLIENT_HANDSHAKE_TIMEOUT));
 

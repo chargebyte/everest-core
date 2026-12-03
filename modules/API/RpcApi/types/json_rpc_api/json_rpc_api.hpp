@@ -1874,6 +1874,7 @@ struct EVSEStatusObj {
     std::optional<types::json_rpc_api::ACChargeStatusObj> ac_charge_status;      ///< ac_charge_status
     std::optional<types::json_rpc_api::DCChargeStatusObj> dc_charge_status;      ///< dc_charge_status
     std::optional<types::json_rpc_api::DisplayParametersObj> display_parameters; ///< display_parameters
+    std::optional<std::string> ev_mac; ///< MAC address of the connected EV, if known
 
     /// \brief Conversion from a given EVSEStatusObj \p k to a given json object \p j
     friend void to_json(json& j, const EVSEStatusObj& k) {
@@ -1904,6 +1905,9 @@ struct EVSEStatusObj {
         }
         if (k.display_parameters) {
             j.emplace("display_parameters", *k.display_parameters);
+        }
+        if (k.ev_mac) {
+            j.emplace("ev_mac", *k.ev_mac);
         }
     }
 
@@ -1941,6 +1945,10 @@ struct EVSEStatusObj {
         if (it != j.end()) {
             k.display_parameters = it->get<types::json_rpc_api::DisplayParametersObj>();
         }
+        it = j.find("ev_mac");
+        if (it != j.end()) {
+            k.ev_mac = it->get<std::string>();
+        }
     }
 
     /// \brief Compares objects of type EVSEStatusObj for equality
@@ -1948,11 +1956,11 @@ struct EVSEStatusObj {
         const auto& lhs_tuple = std::tie(k.charged_energy_wh, k.discharged_energy_wh, k.charging_duration_s,
                                          k.charging_allowed, k.available, k.active_connector_index, k.error_present,
                                          k.charge_protocol, k.state, k.ac_charge_param, k.dc_charge_param,
-                                         k.ac_charge_status, k.dc_charge_status, k.display_parameters);
+                                         k.ac_charge_status, k.dc_charge_status, k.display_parameters, k.ev_mac);
         const auto& rhs_tuple = std::tie(l.charged_energy_wh, l.discharged_energy_wh, l.charging_duration_s,
                                          l.charging_allowed, l.available, l.active_connector_index, l.error_present,
                                          l.charge_protocol, l.state, l.ac_charge_param, l.dc_charge_param,
-                                         l.ac_charge_status, l.dc_charge_status, l.display_parameters);
+                                         l.ac_charge_status, l.dc_charge_status, l.display_parameters, l.ev_mac);
         return lhs_tuple == rhs_tuple;
     }
 
@@ -2799,6 +2807,90 @@ struct ReinitConfiguration {
     /// \brief Writes the string representation of the given ReinitConfiguration \p k to the given output stream \p os
     /// \returns an output stream with the ReinitConfiguration written to
     friend std::ostream& operator<<(std::ostream& os, const ReinitConfiguration& k) {
+        os << json(k).dump(4);
+        return os;
+    }
+};
+struct ACSessionConfigurationObj {
+    bool allow_isod20;      ///< Offer ISO 15118-20 AC charging.
+    bool allow_isod2;       ///< Offer ISO 15118-2 AC charging.
+    bool allow_hlc_fake_dc; ///< Offer Fake DC over DIN and optionally ISO 15118-2 during an AC session to obtain SoC.
+    std::optional<bool> disable_isod2_fake_dc_after_replug; ///< Reserved for compatibility; currently has no effect.
+    std::optional<types::json_rpc_api::ReinitConfiguration>
+        reinit_configuration; ///< Reinitialization settings for matching sessions.
+    std::optional<types::json_rpc_api::ReinitConfiguration>
+        phase_switch_configuration; ///< Reinitialization settings for AC phase switching.
+    std::optional<std::vector<std::string>>
+        mac_filter; ///< Full MAC addresses or three-octet OUIs to which this configuration applies.
+
+    /// \brief Conversion from a given ACSessionConfigurationObj \p k to a given json object \p j
+    friend void to_json(json& j, const ACSessionConfigurationObj& k) {
+        // the required parts of the type
+        j = json{
+            {"allow_isod20", k.allow_isod20},
+            {"allow_isod2", k.allow_isod2},
+            {"allow_hlc_fake_dc", k.allow_hlc_fake_dc},
+        };
+        // the optional parts of the type
+        if (k.disable_isod2_fake_dc_after_replug) {
+            j.emplace("disable_isod2_fake_dc_after_replug", *k.disable_isod2_fake_dc_after_replug);
+        }
+        if (k.reinit_configuration) {
+            j.emplace("reinit_configuration", *k.reinit_configuration);
+        }
+        if (k.phase_switch_configuration) {
+            j.emplace("phase_switch_configuration", *k.phase_switch_configuration);
+        }
+        if (k.mac_filter) {
+            j.emplace("mac_filter", *k.mac_filter);
+        }
+    }
+
+    /// \brief Conversion from a given json object \p j to a given ACSessionConfigurationObj \p k
+    friend void from_json(const json& j, ACSessionConfigurationObj& k) {
+        // the required parts of the type
+        k.allow_isod20 = j.at("allow_isod20");
+        k.allow_isod2 = j.at("allow_isod2");
+        k.allow_hlc_fake_dc = j.at("allow_hlc_fake_dc");
+
+        // the optional parts of the type
+        auto it = j.find("disable_isod2_fake_dc_after_replug");
+        if (it != j.end()) {
+            k.disable_isod2_fake_dc_after_replug = it->get<bool>();
+        }
+        it = j.find("reinit_configuration");
+        if (it != j.end()) {
+            k.reinit_configuration = it->get<types::json_rpc_api::ReinitConfiguration>();
+        }
+        it = j.find("phase_switch_configuration");
+        if (it != j.end()) {
+            k.phase_switch_configuration = it->get<types::json_rpc_api::ReinitConfiguration>();
+        }
+        it = j.find("mac_filter");
+        if (it != j.end()) {
+            k.mac_filter = j.at("mac_filter").get<std::vector<std::string>>();
+        }
+    }
+
+    /// \brief Compares objects of type ACSessionConfigurationObj for equality
+    friend constexpr bool operator==(const ACSessionConfigurationObj& k, const ACSessionConfigurationObj& l) {
+        const auto& lhs_tuple =
+            std::tie(k.allow_isod20, k.allow_isod2, k.allow_hlc_fake_dc, k.disable_isod2_fake_dc_after_replug,
+                     k.reinit_configuration, k.phase_switch_configuration, k.mac_filter);
+        const auto& rhs_tuple =
+            std::tie(l.allow_isod20, l.allow_isod2, l.allow_hlc_fake_dc, l.disable_isod2_fake_dc_after_replug,
+                     l.reinit_configuration, l.phase_switch_configuration, l.mac_filter);
+        return lhs_tuple == rhs_tuple;
+    }
+
+    /// \brief Compares objects of type ACSessionConfigurationObj for inequality
+    friend constexpr bool operator!=(const ACSessionConfigurationObj& k, const ACSessionConfigurationObj& l) {
+        return not operator==(k, l);
+    }
+
+    /// \brief Writes the string representation of the given ACSessionConfigurationObj \p k to the given output stream
+    /// \p os \returns an output stream with the ACSessionConfigurationObj written to
+    friend std::ostream& operator<<(std::ostream& os, const ACSessionConfigurationObj& k) {
         os << json(k).dump(4);
         return os;
     }
