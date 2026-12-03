@@ -65,6 +65,16 @@ TEST(AcSessionConfigurationStoreTest, RejectsMacValuesWithUnsupportedDigitCounts
     }
 }
 
+TEST(AcSessionConfigurationStoreTest, RequiresSlacForMacSpecificPolicies) {
+    auto configuration = make_configuration(false, false, false);
+    configuration.mac_filter = std::vector<std::string>{"AA:BB:CC"};
+    EXPECT_FALSE(AcSessionConfigurationStore::mac_filter_supported(configuration, false));
+    EXPECT_TRUE(AcSessionConfigurationStore::mac_filter_supported(configuration, true));
+
+    configuration.mac_filter.reset();
+    EXPECT_TRUE(AcSessionConfigurationStore::mac_filter_supported(configuration, false));
+}
+
 TEST(AcSessionConfigurationStoreTest, EmptyMacPolicyKeepsHlcForNegotiation) {
     AcSessionConfigurationStore store(make_configuration(false, false, false));
     const auto empty_protocols = store.protocols_for(store.get_default(), false);
@@ -105,6 +115,27 @@ TEST(AcSessionConfigurationStoreTest, RejectsUnsupportedProtocolPolicyWithoutCha
     EXPECT_FALSE(store.set(make_configuration(true, false, false)));
     EXPECT_TRUE(store.get_default().configuration.allow_isod2);
     EXPECT_FALSE(store.get_default().configuration.allow_isod20);
+}
+
+TEST(AcSessionConfigurationStoreTest, EnforcesMinimumReinitDurations) {
+    AcSessionConfigurationStore store(make_configuration(true, true, false));
+
+    auto invalid_reinit = make_configuration(true, true, false);
+    invalid_reinit.reinit_configuration = types::evse_manager::ReinitConfiguration{};
+    invalid_reinit.reinit_configuration->duration = 99;
+    EXPECT_FALSE(store.set(invalid_reinit));
+
+    auto invalid_phase_switch = make_configuration(true, true, false);
+    types::evse_manager::PhaseSwitchConfiguration phase_switch;
+    phase_switch.reinit_configuration.duration = 99;
+    invalid_phase_switch.phase_switch_configuration = phase_switch;
+    EXPECT_FALSE(store.set(invalid_phase_switch));
+
+    auto valid = make_configuration(true, true, false);
+    valid.reinit_configuration = types::evse_manager::ReinitConfiguration{};
+    valid.reinit_configuration->duration = 100;
+    ASSERT_TRUE(store.set(valid));
+    EXPECT_EQ(store.get_default().configuration.reinit_configuration->duration, 100);
 }
 
 TEST(AcSessionConfigurationStoreTest, FakeDcExcludesIso20AndAddsDin) {

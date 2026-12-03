@@ -28,6 +28,14 @@ public:
     }
 
     bool set(const types::evse_manager::ACChargingSessionConfiguration& configuration) {
+        const auto valid_duration = [](const types::evse_manager::ReinitConfiguration& reinit) {
+            return !reinit.duration.has_value() || *reinit.duration >= 100;
+        };
+        if ((configuration.reinit_configuration && !valid_duration(*configuration.reinit_configuration)) ||
+            (configuration.phase_switch_configuration &&
+             !valid_duration(configuration.phase_switch_configuration->reinit_configuration))) {
+            return false;
+        }
         std::vector<std::string> normalized_filters;
         if (configuration.mac_filter.has_value() && !configuration.mac_filter->empty()) {
             normalized_filters.reserve(configuration.mac_filter->size());
@@ -94,6 +102,11 @@ public:
         return protocols.app_protocols.empty() && !configuration.allow_isod20 && !configuration.allow_isod2 &&
                !configuration.ac_with_soc && !mac.empty() && configuration.mac_filter.has_value() &&
                !configuration.mac_filter->empty();
+    }
+
+    static bool mac_filter_supported(const types::evse_manager::ACChargingSessionConfiguration& configuration,
+                                     bool slac_enabled) {
+        return !configuration.mac_filter.has_value() || configuration.mac_filter->empty() || slac_enabled;
     }
 
     static bool requires_session_reinit(bool run_fake_dc, bool needs_hlc, bool basic_ac_mode_active, bool mac_only,
