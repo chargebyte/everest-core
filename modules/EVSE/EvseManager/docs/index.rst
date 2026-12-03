@@ -42,6 +42,54 @@ TODO: AC and DC module graphs and description
 AC Configuration
 ----------------
 
+AC charging with SoC
+~~~~~~~~~~~~~~~~~~~~
+
+``ac_with_soc`` enables the manifest-default Fake-DC policy. The charger remains in AC mode while HLC temporarily
+offers a Fake-DC session to retrieve the vehicle's SoC, using DC-style 5% CP signalling, then returns to Basic AC
+charging. A MAC-specific Fake-DC policy is applied before D-LINK_READY is forwarded to HLC. MAC-only policy uses
+ordinary AC HLC setup to read the EV MAC, then rejects SAP without a CP mode change. If the current AC session
+is not already using 5% CP signalling, or a transition from Basic AC to HLC is needed, the configured reinitialization
+is used before starting that negotiation. A change between ordinary AC HLC and Fake DC does not reinitialize when
+the existing 5% signalling is already suitable. Before a Fake-DC protocol is selected, SLAC retry behaviour follows
+``ac_limit_slac_init_retries``. If it is false and no data link is established, failed SLAC initialization attempts
+continue with E/F, including at nominal PWM, until unplug; no Fake-DC timeout runs before D-LINK_READY. The 60-second
+fallback starts when SLAC reports D-LINK_READY, including when no HLC protocol is subsequently selected. If Fake DC
+becomes active only after D-LINK_READY, the timer starts when the selected protocol is reported. If retries are limited and
+exhausted before protocol selection, the charger falls back to Basic AC. A data-link error, terminate, or pause before
+the timeout also ends the attempt. After a Fake-DC protocol is selected, 5% CP signalling remains active until SoC
+arrives or the 60-second fallback expires, regardless of the retry-limit option. When SoC
+arrives, or the fallback expires, EvseManager requests HLC stop if a protocol was selected; otherwise it terminates
+the SLAC link directly. It waits for SLAC to report UNMATCHED before applying the configured CP reinitialization.
+EvseManager applies the Basic AC setup during that
+reinitialization, before normal negotiation restarts. The transition uses the active session's reinitialization method
+and duration, including settings selected by a MAC rule. An HLC data-link error, terminate, or pause during a Fake-DC
+attempt follows the same fallback path. If reinitialization cannot be started, EvseManager waits for UNMATCHED before
+applying Basic AC, without running the configured CP reinitialization. Normal HLC link-error recovery remains active.
+If SLAC does not report UNMATCHED, the fallback remains pending; it has no separate timeout. If the normal stopping
+timeout expires after the CP-retain hold, the Charger removes the power
+permissive and requests a SLAC reset. If the hold is still active, the normal link teardown is awaited. If no HLC link
+is in use, EvseManager terminates the SLAC data link so UNMATCHED can arrive. The
+attempt does not restart automatically during the same plug-in; an explicit session reinitialization can start a new
+attempt. A Fake-DC SessionStop(Pause) also ends the attempt instead of leaving a resumable HLC session. The option
+applies only when ``charge_mode`` is ``AC``; in DC mode it is ignored.
+
+The ``set_ac_charging_session_configuration`` command can override this policy at runtime. The command accepts
+``allow_isod20``, ``allow_isod2`` and ``allow_isod2_fake_dc`` flags, optional reinitialization and phase-switch
+settings, and an optional ``mac_filter`` containing full EV MAC addresses or three-octet OUIs. Without a MAC filter,
+the configuration becomes the volatile default. With a filter, it applies to matching vehicles; the longest matching
+prefix wins, and unmatched vehicles use the default. MAC rules require the SLAC module to publish the EV MAC
+address. Rules can be overwritten but not removed until restart. Fake DC offers DIN 70121 when the HLC module
+supports it and optionally ISO 15118-2 according to ``allow_isod2``; ISO 15118-20 is excluded during Fake DC.
+MAC filters accept six or twelve hexadecimal digits after removing colon and hyphen separators; matching is
+case insensitive.
+Configuration is applied before the next HLC negotiation and is not persisted across a restart.
+At unplug, MAC rules keep HLC enabled during initial SLAC matching even if the default protocols are disabled. A
+matching MAC rule with all protocol flags disabled keeps HLC active through SupportedAppProtocol (SAP), where
+negotiation is rejected. After HLC reports teardown, the configured reinitialization leads to Basic AC. If no MAC
+arrives within 500 ms, the default policy applies; with all default protocol flags disabled, the charger reinitializes
+to Basic AC without SAP. With no MAC rules and all protocol flags disabled, the session starts in Basic AC.
+
 Captive cable mode
 ~~~~~~~~~~~~~~~~~~
 
@@ -401,7 +449,10 @@ states and transitions.
      - When the set of pause reasons changes
    * - ``StoppingCharging``
      - ``StoppingCharging``
-     - On entry
+     - On entry except when stopping only to reinitialize the session
+   * - ``Reinit``
+     - ``Reinit``
+     - When the accepted reinitialization starts, before stop safeguards complete
    * - ``Finished``
      - ``ChargingFinished``
      - On entry (if transaction was active)

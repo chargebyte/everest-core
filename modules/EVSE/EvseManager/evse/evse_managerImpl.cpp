@@ -48,6 +48,7 @@ void evse_managerImpl::update_control_telemetry(const std::function<void(Control
 }
 
 void evse_managerImpl::init() {
+    mod->selected_protocol.subscribe([this](const std::string& protocol) { publish_selected_protocol(protocol); });
     if (const auto mapping = get_mapping(); mapping.has_value() and mapping->evse != mod->config.connector_id) {
         EVLOG_warning << "The 3-tier mapping of this EvseManager (" << mapping.value()
                       << ") does not match its connector_id config parameter (" << mod->config.connector_id
@@ -105,6 +106,7 @@ void evse_managerImpl::init() {
 }
 
 void evse_managerImpl::ready() {
+    mod->selected_protocol.start();
 
     // publish evse id at least once
     publish_evse_id(mod->config.evse_id);
@@ -141,7 +143,7 @@ void evse_managerImpl::ready() {
                const std::optional<types::authorization::ProvidedIdToken>& provided_id_token) {
             types::evse_manager::SessionEvent se;
             se.event = types::evse_manager::SessionEventEnum::SessionStarted;
-            this->mod->selected_protocol = "IEC61851-1";
+            this->mod->set_selected_protocol("IEC61851-1");
             types::evse_manager::SessionStarted session_started;
 
             se.timestamp = Everest::Date::to_rfc3339(date::utc_clock::now());
@@ -190,6 +192,9 @@ void evse_managerImpl::ready() {
             se.session_started = session_started;
             se.uuid = session_uuid;
             publish_session_event(se);
+            // SessionInfo clears this field when a new session starts. Restore
+            // the current value in case the protocol was selected before the event.
+            mod->selected_protocol.publish_current();
         });
 
     mod->charger->signal_transaction_started_event.connect([this](
@@ -244,7 +249,7 @@ void evse_managerImpl::ready() {
             types::evse_manager::SessionEvent se;
 
             se.event = types::evse_manager::SessionEventEnum::TransactionFinished;
-            this->mod->selected_protocol = "Unknown";
+            this->mod->set_selected_protocol("Unknown");
             types::evse_manager::TransactionFinished transaction_finished;
 
             se.timestamp = Everest::Date::to_rfc3339(date::utc_clock::now());
@@ -368,15 +373,13 @@ void evse_managerImpl::ready() {
         }
 
         if (e == types::evse_manager::SessionEventEnum::SessionFinished) {
-            this->mod->selected_protocol = "Unknown";
+            this->mod->set_selected_protocol("Unknown");
         }
 
         // Cancel reservations if charger is disabled
         if (mod->is_reserved() and e == types::evse_manager::SessionEventEnum::Disabled) {
             mod->cancel_reservation(true);
         }
-
-        publish_selected_protocol(this->mod->selected_protocol);
     });
 
     mod->charger->signal_session_resumed_event.connect([this](const std::string& session_id) {
@@ -502,7 +505,7 @@ bool evse_managerImpl::handle_stop_transaction(types::evse_manager::StopTransact
 };
 
 bool evse_managerImpl::handle_reinit_charging_session(types::evse_manager::ReinitConfiguration& reinit_configuration) {
-    return mod->charger->start_reinit(reinit_configuration);
+    return mod->reinit_charging_session(reinit_configuration);
 }
 
 bool evse_managerImpl::handle_external_ready_to_start_charging() {
@@ -543,6 +546,11 @@ void evse_managerImpl::handle_set_plug_and_charge_configuration(
         mod->set_contract_certificate_installation_enabled(
             plug_and_charge_configuration.contract_certificate_installation_enabled.value());
     }
+}
+
+bool evse_managerImpl::handle_set_ac_charging_session_configuration(
+    types::evse_manager::ACChargingSessionConfiguration& ac_charging_session_configuration) {
+    return mod->set_ac_charging_session_configuration(ac_charging_session_configuration);
 }
 
 types::evse_manager::UpdateAllowedEnergyTransferModesResult
