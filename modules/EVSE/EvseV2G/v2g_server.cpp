@@ -418,6 +418,7 @@ static enum v2g_event v2g_handle_apphandshake(struct v2g_connection* conn) {
     }
 
     types::iso15118::AppProtocols app_protocols; // to publish supported app protocol array
+    const auto supported_protocols = conn->ctx->supported_protocols.load();
 
     for (i = 0; i < conn->handshake_req.supportedAppProtocolReq.AppProtocol.arrayLen; i++) {
         struct appHand_AppProtocolType* app_proto = &conn->handshake_req.supportedAppProtocolReq.AppProtocol.array[i];
@@ -434,9 +435,8 @@ static enum v2g_event v2g_handle_apphandshake(struct v2g_connection* conn) {
              proto_ns, app_proto->VersionNumberMajor, app_proto->VersionNumberMinor, app_proto->SchemaID,
              app_proto->Priority);
 
-        if ((conn->ctx->supported_protocols & (1 << V2G_PROTO_DIN70121)) &&
-            (strcmp(proto_ns, DIN_70121_MSG_DEF) == 0) && (app_proto->VersionNumberMajor == DIN_70121_MAJOR) &&
-            (ev_app_priority >= app_proto->Priority)) {
+        if ((supported_protocols & (1 << V2G_PROTO_DIN70121)) && (strcmp(proto_ns, DIN_70121_MSG_DEF) == 0) &&
+            (app_proto->VersionNumberMajor == DIN_70121_MAJOR) && (ev_app_priority >= app_proto->Priority)) {
             conn->handshake_resp.supportedAppProtocolRes.ResponseCode =
                 (app_proto->VersionNumberMinor == DIN_70121_MINOR)
                     ? appHand_responseCodeType_OK_SuccessfulNegotiation
@@ -444,7 +444,7 @@ static enum v2g_event v2g_handle_apphandshake(struct v2g_connection* conn) {
             ev_app_priority = app_proto->Priority;
             conn->handshake_resp.supportedAppProtocolRes.SchemaID = app_proto->SchemaID;
             conn->ctx->selected_protocol = V2G_PROTO_DIN70121;
-        } else if ((conn->ctx->supported_protocols & (1 << V2G_PROTO_ISO15118_2013)) &&
+        } else if ((supported_protocols & (1 << V2G_PROTO_ISO15118_2013)) &&
                    (strcmp(proto_ns, ISO_15118_2013_MSG_DEF) == 0) &&
                    (app_proto->VersionNumberMajor == ISO_15118_2013_MAJOR) &&
                    (ev_app_priority >= app_proto->Priority)) {
@@ -499,9 +499,6 @@ static enum v2g_event v2g_handle_apphandshake(struct v2g_connection* conn) {
         next_event = V2G_EVENT_SEND_AND_TERMINATE; // Send response and terminate tcp-connection
     }
 
-    if (conn->ctx->debugMode == true) {
-        conn->ctx->p_charger->publish_selected_protocol(selected_protocol_str);
-    }
     if (conn->ctx->telemetry_publisher) {
         conn->ctx->telemetry_publisher->update_charger_status([&](V2gChargerStatusTracker& charger_status) {
             charger_status.set(&telemetry_types::V2gChargerStatus::selected_protocol, selected_protocol_str);
@@ -528,9 +525,17 @@ static enum v2g_event v2g_handle_apphandshake(struct v2g_connection* conn) {
     conn->stream.byte_pos = V2GTP_HEADER_LENGTH;
     conn->stream.bit_count = 0;
 
-    if (encode_appHand_exiDocument(&conn->stream, &conn->handshake_resp) != 0) {
+    const int encode_result = encode_appHand_exiDocument(&conn->stream, &conn->handshake_resp);
+    if (encode_result != 0) {
         dlog(DLOG_LEVEL_ERROR, "Encoding of the protocol handshake message failed");
         next_event = V2G_EVENT_SEND_AND_TERMINATE;
+    } else {
+        const auto response_code = conn->handshake_resp.supportedAppProtocolRes.ResponseCode;
+        if (not selected_protocol_str.empty() and selected_protocol_str != "None" and
+            (response_code == appHand_responseCodeType_OK_SuccessfulNegotiation or
+             response_code == appHand_responseCodeType_OK_SuccessfulNegotiationWithMinorDeviation)) {
+            conn->ctx->p_charger->publish_selected_protocol(selected_protocol_str);
+        }
     }
 
     return next_event;
