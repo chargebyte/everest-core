@@ -286,8 +286,6 @@ void RpcApi::subscribe_evse_manager(const std::unique_ptr<evse_managerIntf>& evs
             }
         });
     });
-=======
->>>>>>> 3cdda977b (feat(API): expose dynamic AC session configuration)
 }
 
 void RpcApi::subscribe_global_errors() {
