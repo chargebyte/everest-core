@@ -55,6 +55,15 @@ TEST_F(SessionInfoReservationTest, not_reserved_initially) {
     EXPECT_EQ(published().state, EvseStateEnum::Unplugged);
 }
 
+TEST_F(SessionInfoReservationTest, reinit_is_reported_as_a_distinct_session_state) {
+    send(SessionEventEnum::ChargingStarted);
+    EXPECT_EQ(published().state, EvseStateEnum::Charging);
+    send(SessionEventEnum::Reinit);
+    EXPECT_EQ(published().state, EvseStateEnum::Reinit);
+    send(SessionEventEnum::AuthRequired);
+    EXPECT_EQ(published().state, EvseStateEnum::AuthRequired);
+}
+
 TEST_F(SessionInfoReservationTest, reservation_start_and_end_toggle_reserved_without_changing_state) {
     send(SessionEventEnum::ReservationStart);
     EXPECT_TRUE(published().reserved);

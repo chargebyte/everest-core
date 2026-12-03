@@ -142,6 +142,9 @@ void SessionInfo::update_state(const types::evse_manager::SessionEvent event) {
     case Event::StoppingCharging:
         this->state = State::FinishedEV;
         break;
+    case Event::Reinit:
+        this->state = State::Reinit;
+        break;
     case Event::TransactionFinished: {
         if (event.transaction_finished->reason == types::evse_manager::StopTransactionReason::Local) {
             this->state = State::FinishedEVSE;
@@ -185,6 +188,8 @@ std::string SessionInfo::state_to_string(SessionInfo::State s) {
         return "ChargingPausedEVSE";
     case SessionInfo::State::Charging:
         return "Charging";
+    case SessionInfo::State::Reinit:
+        return "Reinit";
     case SessionInfo::State::Finished:
         return "Finished";
     case SessionInfo::State::FinishedEVSE:
@@ -576,6 +581,22 @@ void API::init() {
             this->evse_manager_check.wait_ready();
             evse->call_stop_transaction(req);
             evse->call_force_unlock(connector_id);
+        });
+
+        std::string cmd_reinit_charging_session = cmd_base + "reinit_charging_session";
+        this->mqtt.subscribe(cmd_reinit_charging_session, [this, &evse](const std::string& data) {
+            types::evse_manager::ReinitConfiguration reinit_configuration;
+            if (!data.empty()) {
+                try {
+                    reinit_configuration = json::parse(data).get<types::evse_manager::ReinitConfiguration>();
+                } catch (const std::exception& e) {
+                    EVLOG_error << "reinit_charging_session: Cannot parse argument, command ignored: " << e.what();
+                    return;
+                }
+            }
+
+            this->evse_manager_check.wait_ready();
+            evse->call_reinit_charging_session(reinit_configuration);
         });
 
         // Check if a uk_random_delay is connected that matches this evse_manager

@@ -86,6 +86,9 @@ void SessionInfoStore::update_state(const types::evse_manager::SessionEvent even
     case Event::StoppingCharging:
         this->state = State::FinishedEV;
         break;
+    case Event::Reinit:
+        this->state = State::Reinit;
+        break;
     case Event::TransactionFinished: {
         if (event.transaction_finished->reason == types::evse_manager::StopTransactionReason::Local) {
             this->state = State::FinishedEVSE;
