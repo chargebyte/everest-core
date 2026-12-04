@@ -303,7 +303,6 @@ types:
         description: Maximum power the EVSE can deliver in W
         type: number
         minimum: -1000000
-        maximum: 1000000
       evse_maximum_voltage_limit:
         description: Maximum voltage the EVSE can deliver in V
         type: number
@@ -318,7 +317,6 @@ types:
         description: Maximum discharge power the EVSE can deliver in W
         type: number
         minimum: 0
-        maximum: 1000000
   DcEvseMinimumLimits:
     description: Minimum Values the EVSE can deliver
     type: object
@@ -342,7 +340,6 @@ types:
         description: Minimum power the EVSE can deliver with the expected accuracy in W
         type: number
         minimum: 0
-        maximum: 1000000
       evse_minimum_discharge_current_limit:
         description: Minimum discharge current the EVSE can deliver in A
         type: number
@@ -352,7 +349,28 @@ types:
         description: Minimum discharge power the EVSE can deliver in W
         type: number
         minimum: 0
-        maximum: 1000000
+  DcCompatibilityStatus:
+    description: Outcome of the DC charge parameter compatibility calculation.
+    type: string
+    enum:
+      - Accepted
+      - Rejected
+      - Unavailable
+  DcCompatibilityResult:
+    description: Result of the ISO 15118-20 DC compatibility calculation. Discharge limits are not changed.
+    type: object
+    additionalProperties: false
+    required:
+      - status
+    properties:
+      status:
+        description: Accepted, incompatible EV and EVSE, or unavailable capabilities.
+        type: string
+        $ref: /iso15118#/DcCompatibilityStatus
+      maximum_limits:
+        description: Adjusted EVSE maximum charge limits; present when the calculation completed.
+        type: object
+        $ref: /iso15118#/DcEvseMaximumLimits
   SetupPhysicalValues:
     description: >-
       Initial physical values for setup a AC or DC charging session
@@ -454,7 +472,6 @@ types:
         description: Maximum power supported and allowed by the EV in W (optional)
         type: number
         minimum: -2
-        maximum: 350000
       dc_ev_maximum_voltage_limit:
         description: Maximum voltage supported and allowed by the EV in V
         type: number

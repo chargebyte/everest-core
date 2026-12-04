@@ -2,6 +2,32 @@ description: >-
   This interface defines the evse manager. An evse manager represents the
   charging kernel of one physical connector.
 cmds:
+  check_dc_charge_parameters:
+    description: >-
+      Calculate the ISO 15118-20 DC ChargeParameterDiscovery offer from the EV limits
+      and the EVSE capability snapshot used by the HLC. This command does not change session state.
+    timeout_ms: 1000
+    arguments:
+      service:
+        description: Energy service selected for the ISO 15118-20 session.
+        type: string
+        $ref: /iso15118#/ServiceCategory
+      ev_limits:
+        description: EV maximum charge current, power and voltage from ChargeParameterDiscovery. All three are required.
+        type: object
+        $ref: /iso15118#/DcEvMaximumLimits
+      maximum_limits:
+        description: EVSE maximum limits from the same capability snapshot as the CPD response.
+        type: object
+        $ref: /iso15118#/DcEvseMaximumLimits
+      minimum_limits:
+        description: EVSE minimum limits from the same capability snapshot as the CPD response.
+        type: object
+        $ref: /iso15118#/DcEvseMinimumLimits
+    result:
+      description: Compatibility decision and the EVSE offer. Unavailable indicates missing or invalid capabilities.
+      type: object
+      $ref: /iso15118#/DcCompatibilityResult
   get_evse:
     description: >-
       Call to get information about the EVSE: its id according to the 3-tier model of OCPP,

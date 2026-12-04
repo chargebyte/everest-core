@@ -6,6 +6,19 @@
 namespace module {
 namespace evse {
 
+void evse_managerImpl::shutdown() {
+}
+
+types::iso15118::DcCompatibilityResult evse_managerImpl::handle_check_dc_charge_parameters(
+    [[maybe_unused]] types::iso15118::ServiceCategory& service,
+    [[maybe_unused]] types::iso15118::DcEvMaximumLimits& ev_limits,
+    [[maybe_unused]] types::iso15118::DcEvseMaximumLimits& maximum_limits,
+    [[maybe_unused]] types::iso15118::DcEvseMinimumLimits& minimum_limits) {
+    types::iso15118::DcCompatibilityResult result;
+    result.status = types::iso15118::DcCompatibilityStatus::Unavailable;
+    return result;
+}
+
 void evse_managerImpl::init() {
 }
 

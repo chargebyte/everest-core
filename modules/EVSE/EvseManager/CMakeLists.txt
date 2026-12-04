@@ -14,6 +14,7 @@ target_sources(${MODULE_NAME}
         Charger.cpp
         energy_transfer_modes.cpp
         dc_setpoint.cpp
+        dc_compatibility.cpp
         powermeter_limits.cpp
         SessionLog.cpp
         v2gMessage.cpp

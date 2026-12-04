@@ -26,6 +26,16 @@ The following charge modes are supported:
   to ISO15118-2
 * DC charging: ISO15118-2 and DIN SPEC 70121
 
+ISO 15118-20 DC compatibility
+============================
+
+The ``evse`` implementation provides ``check_dc_charge_parameters``. Connect the
+``evse_manager`` requirement of the associated Evse15118D20 module to it for DC
+and MCS sessions. The command evaluates the EV and EVSE limit snapshot without
+changing session state or calling hardware. It returns an acceptance decision
+and adjusted maximum charge limits; EVSE minima and discharge limits are preserved.
+See the Evse15118D20 documentation for the service-specific policy and timeout.
+
 Additional features:
 
 * Autocharge support (PnC coming soon)
