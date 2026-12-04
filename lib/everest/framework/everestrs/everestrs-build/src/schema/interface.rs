@@ -41,6 +41,8 @@ pub struct Command {
     #[serde(default)]
     pub arguments: BTreeMap<String, Type>,
     pub result: Option<Type>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -74,5 +76,20 @@ description: Nothing here.
 "#,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn test_command_timeout() {
+        let interface: Interface = serde_yaml::from_str(
+            r#"
+description: Command with bounded response time.
+cmds:
+  check:
+    description: Calculate a result.
+    timeout_ms: 1000
+"#,
+        )
+        .unwrap();
+        assert_eq!(interface.cmds["check"].timeout_ms, Some(1000));
     }
 }

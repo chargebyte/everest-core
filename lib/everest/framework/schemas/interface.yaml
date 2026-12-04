@@ -109,6 +109,10 @@ properties:
           description:
             type: string
             minLength: 2
+          timeout_ms:
+            description: Maximum time the caller waits for the command result, in milliseconds. Defaults to 120000.
+            type: integer
+            minimum: 1
           # default is an empty arguments/result list
           arguments:
             $ref: '#/$defs/cmd_arguments_subschema'

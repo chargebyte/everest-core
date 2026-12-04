@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
+#include <algorithm>
 #include <cstddef>
 #include <future>
 #include <map>
@@ -508,11 +509,13 @@ json Everest::call_cmd(const Requirement& req, const std::string& cmd_name, cons
     this->mqtt_abstraction->publish(cmd_topic, payload, QOS::QOS2);
 
     // wait for result future
-    const std::chrono::time_point<std::chrono::steady_clock> res_wait =
-        std::chrono::steady_clock::now() + this->remote_cmd_res_timeout;
+    const auto timeout = std::chrono::milliseconds(cmd_definition.value(
+        "timeout_ms", std::chrono::duration_cast<std::chrono::milliseconds>(this->remote_cmd_res_timeout).count()));
+    const auto res_wait = std::chrono::steady_clock::now() + timeout;
     std::future_status res_future_status = std::future_status::deferred;
     do {
-        res_future_status = res_future.wait_for(remote_cmd_res_timeout_step);
+        res_future_status =
+            res_future.wait_until(std::min(res_wait, std::chrono::steady_clock::now() + remote_cmd_res_timeout_step));
     } while (!this->shutdown_processed &&
              (res_future_status == std::future_status::deferred ||
               (res_future_status == std::future_status::timeout && std::chrono::steady_clock::now() < res_wait)));
