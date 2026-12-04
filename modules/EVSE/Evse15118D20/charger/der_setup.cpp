@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 #include <everest/logging.hpp>
@@ -17,14 +18,24 @@ namespace module {
 
 namespace {
 namespace dt = iso15118::message_20::datatypes;
+
+std::optional<dt::RationalNumber> phase_max(const std::optional<iso15118::d20::Limit<dt::RationalNumber>>& limit) {
+    return limit.has_value() ? std::make_optional(limit->max) : std::nullopt;
+}
 } // namespace
 
 iso15118::d20::IecDerTransferLimits build_iec_der_transfer_limits(const iso15118::d20::AcTransferLimits& ac_limits) {
     iso15118::d20::IecDerTransferLimits limits{};
     limits.nominal_charge_power = ac_limits.charge_power.max;
+    limits.nominal_charge_power_L2 = phase_max(ac_limits.charge_power_L2);
+    limits.nominal_charge_power_L3 = phase_max(ac_limits.charge_power_L3);
     if (ac_limits.discharge_power.has_value()) {
         limits.nominal_discharge_power = ac_limits.discharge_power.value().max;
         limits.max_discharge_power = ac_limits.discharge_power.value().max;
+        limits.nominal_discharge_power_L2 = phase_max(ac_limits.discharge_power_L2);
+        limits.nominal_discharge_power_L3 = phase_max(ac_limits.discharge_power_L3);
+        limits.max_discharge_power_L2 = limits.nominal_discharge_power_L2;
+        limits.max_discharge_power_L3 = limits.nominal_discharge_power_L3;
     } else {
         limits.nominal_discharge_power = dt::from_float(0.0f);
         limits.max_discharge_power = dt::from_float(0.0f);
@@ -38,9 +49,15 @@ iso15118::d20::SaeDerTransferLimits build_sae_der_transfer_limits(const iso15118
     iso15118::d20::SaeDerTransferLimits limits{};
 
     limits.nominal_charge_power = ac_limits.charge_power.max;
+    limits.nominal_charge_power_L2 = phase_max(ac_limits.charge_power_L2);
+    limits.nominal_charge_power_L3 = phase_max(ac_limits.charge_power_L3);
     if (ac_limits.discharge_power.has_value()) {
         limits.nominal_discharge_power = ac_limits.discharge_power.value().max;
         limits.max_discharge_power = ac_limits.discharge_power.value().max;
+        limits.nominal_discharge_power_L2 = phase_max(ac_limits.discharge_power_L2);
+        limits.nominal_discharge_power_L3 = phase_max(ac_limits.discharge_power_L3);
+        limits.max_discharge_power_L2 = limits.nominal_discharge_power_L2;
+        limits.max_discharge_power_L3 = limits.nominal_discharge_power_L3;
     } else {
         limits.nominal_discharge_power = dt::from_float(0.0f);
         limits.max_discharge_power = dt::from_float(0.0f);

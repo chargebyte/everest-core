@@ -342,9 +342,13 @@ Result AC_DER_IEC_ChargeLoop::feed(Event ev) {
         }
 
         const bool notify_pause = pause_notification.update(pause, stop, m_ctx.session, m_ctx.feedback);
-        const auto res = handle_request(*req, m_ctx.session, stop, notify_pause, target_frequency, target_powers,
-                                        present_powers, dynamic_parameters, m_ctx.session_config.ac_limits,
-                                        m_ctx.session_config.der_iec_limits, dso_q_setpoint, dso_cos_phi_setpoint);
+        const auto three_phase = m_ctx.session.is_three_phase();
+        const auto res =
+            handle_request(*req, m_ctx.session, stop, notify_pause, target_frequency,
+                           targets_for_connector(target_powers, three_phase), present_powers, dynamic_parameters,
+                           limits_for_connector(m_ctx.session_config.ac_limits, three_phase),
+                           limits_for_connector(m_ctx.session_config.der_iec_limits, three_phase), dso_q_setpoint,
+                           dso_cos_phi_setpoint);
 
         const auto response_code = m_ctx.respond_and_publish_response_code(res);
 

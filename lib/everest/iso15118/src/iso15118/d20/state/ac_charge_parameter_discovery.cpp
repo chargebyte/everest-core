@@ -126,7 +126,7 @@ Result AC_ChargeParameterDiscovery::feed(Event ev) {
 
     if (const auto req = variant->get_if<message_20::AC_ChargeParameterDiscoveryRequest>()) {
 
-        const auto& limits = m_ctx.session_config.ac_limits;
+        const auto limits = limits_for_connector(m_ctx.session_config.ac_limits, m_ctx.session.is_three_phase());
         const auto res = handle_request(*req, m_ctx.session, limits, present_powers);
 
         const auto response_code = m_ctx.respond_and_publish_response_code(res);

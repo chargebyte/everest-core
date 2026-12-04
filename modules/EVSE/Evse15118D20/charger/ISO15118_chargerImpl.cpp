@@ -352,7 +352,7 @@ void ISO15118_chargerImpl::apply_active_der_directives() {
         controller_ptr = controller.get();
         volt_base =
             setup_config.ac_setup_config.has_value() ? static_cast<float>(setup_config.ac_setup_config->voltage) : 0.0f;
-        watt_base = dt::from_RationalNumber(setup_config.ac_limits.charge_power.max);
+        watt_base = total_ac_charge_power(setup_config.ac_limits);
         var_base = evse_max_reactive_power;
         // Whether the service is offered, not whether limits happen to be held: the library strips a DER
         // service whose limits are invalid, so the two diverge exactly when it matters.
@@ -466,6 +466,19 @@ void ISO15118_chargerImpl::relay_sae_grid_code(const types::grid_support::Active
                << fmt::format("{}", fmt::join(module::inert_sae_der_functions(next.der_control), ", "))
                << "; shadowed directives: " << fmt::format("{}", fmt::join(relay.shadowed_ids, ", "))
                << "; unmapped types: " << fmt::format("{}", fmt::join(unmapped, ", "));
+}
+
+std::size_t ISO15118_chargerImpl::ac_phase_count_locked() const {
+    const auto& ac_setup = setup_config.ac_setup_config;
+    const auto three_phase_connector =
+        ac_setup.has_value() and std::find(ac_setup->connectors.begin(), ac_setup->connectors.end(),
+                                           dt::AcConnector::ThreePhase) != ac_setup->connectors.end();
+    return ac_phase_count(ac_maximum_limits, three_phase_connector);
+}
+
+void ISO15118_chargerImpl::apply_stored_ac_limits_locked() {
+    apply_ac_limits(setup_config.ac_limits, ac_maximum_limits, ac_minimum_limits, ac_phase_count_locked(),
+                    mod->config.negative_bidirectional_limits);
 }
 
 void ISO15118_chargerImpl::update_der_limits_locked() {
@@ -2265,6 +2278,8 @@ void ISO15118_chargerImpl::handle_update_ac_parameters(types::iso15118::AcParame
 
         evse_max_reactive_power = ac_parameters.evse_max_reactive_power;
 
+        // A total-only power limit is spread over the phases the connectors offer.
+        apply_stored_ac_limits_locked();
         update_der_limits_locked();
 
         if (controller) {
@@ -2282,18 +2297,8 @@ void ISO15118_chargerImpl::handle_update_ac_maximum_limits(types::iso15118::AcEv
     {
         std::scoped_lock lock(GEL);
 
-        // NOTE(SL): Only the total values are used here right now. The forwarding of the individual L1, L2 and L3
-        // values will come later.
-        setup_config.ac_limits.charge_power.max = dt::from_float(maximum_limits.charge_power.total);
-
-        if (maximum_limits.discharge_power.has_value()) {
-            auto& discharge_power = (setup_config.ac_limits.discharge_power.has_value())
-                                        ? setup_config.ac_limits.discharge_power.value()
-                                        : setup_config.ac_limits.discharge_power.emplace();
-            discharge_power.max = dt::from_float((mod->config.negative_bidirectional_limits)
-                                                     ? -std::fabs(maximum_limits.discharge_power.value().total)
-                                                     : maximum_limits.discharge_power.value().total);
-        }
+        ac_maximum_limits = maximum_limits;
+        apply_stored_ac_limits_locked();
 
         update_der_limits_locked();
 
@@ -2312,18 +2317,8 @@ void ISO15118_chargerImpl::handle_update_ac_maximum_limits(types::iso15118::AcEv
 void ISO15118_chargerImpl::handle_update_ac_minimum_limits(types::iso15118::AcEvseMinimumPower& minimum_limits) {
     std::scoped_lock lock(GEL);
 
-    // NOTE(SL): Only the total values are used here right now. The forwarding of the individual L1, L2 and L3 values
-    // will come later.
-    setup_config.ac_limits.charge_power.min = dt::from_float(minimum_limits.charge_power.total);
-
-    if (minimum_limits.discharge_power.has_value()) {
-        auto& discharge_power = (setup_config.ac_limits.discharge_power.has_value())
-                                    ? setup_config.ac_limits.discharge_power.value()
-                                    : setup_config.ac_limits.discharge_power.emplace();
-        discharge_power.max = dt::from_float((mod->config.negative_bidirectional_limits)
-                                                 ? -std::fabs(minimum_limits.discharge_power.value().total)
-                                                 : minimum_limits.discharge_power.value().total);
-    }
+    ac_minimum_limits = minimum_limits;
+    apply_stored_ac_limits_locked();
 
     update_der_limits_locked();
 
@@ -2338,14 +2333,8 @@ void ISO15118_chargerImpl::handle_update_ac_target_values(types::iso15118::AcTar
     std::scoped_lock lock(GEL);
 
     if (controller) {
-        iso15118::d20::AcTargetPower target_power;
-
-        // NOTE(SL): How to add L2 and L3 values?
-        target_power.target_active_power = dt::from_float(target_values.target_active_power.total);
-        if (target_values.target_reactive_power.has_value()) {
-            target_power.target_reactive_power = dt::from_float(target_values.target_reactive_power.value().total);
-        }
-        target_power.target_frequency = convert_from_optional(target_values.target_frequency);
+        const auto phase_count = ac_phase_count_locked();
+        const auto target_power = to_ac_target_power(target_values, phase_count);
         controller->send_control_event(target_power);
     }
 }

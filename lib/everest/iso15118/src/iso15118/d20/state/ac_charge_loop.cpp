@@ -293,7 +293,8 @@ Result AC_ChargeLoop::feed(Event ev) {
         }
 
         const bool notify_pause = pause_notification.update(pause, stop, m_ctx.session, m_ctx.feedback);
-        const auto res = handle_request(*req, m_ctx.session, stop, notify_pause, target_frequency, target_powers,
+        const auto res = handle_request(*req, m_ctx.session, stop, notify_pause, target_frequency,
+                                        targets_for_connector(target_powers, m_ctx.session.is_three_phase()),
                                         present_powers, dynamic_parameters);
 
         const auto response_code = m_ctx.respond_and_publish_response_code(res);

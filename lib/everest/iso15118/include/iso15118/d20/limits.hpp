@@ -58,6 +58,18 @@ inline MaxChargePower max_charge_power(const AcTransferLimits& limits) {
     return {limits.charge_power.max, max(limits.charge_power_L2), max(limits.charge_power_L3)};
 }
 
+/// \brief The limits as advertised for the selected connector: the _L2 and _L3 peers only on a three-phase
+/// connector, so a single-phase session is never offered the other phases.
+inline AcTransferLimits limits_for_connector(AcTransferLimits limits, bool three_phase) {
+    if (not three_phase) {
+        limits.charge_power_L2.reset();
+        limits.charge_power_L3.reset();
+        limits.discharge_power_L2.reset();
+        limits.discharge_power_L3.reset();
+    }
+    return limits;
+}
+
 struct IecDerTransferLimits {
     dt::RationalNumber nominal_charge_power;
     std::optional<dt::RationalNumber> nominal_charge_power_L2;
@@ -72,6 +84,28 @@ struct IecDerTransferLimits {
     std::optional<dt::RationalNumber> dso_discharge_power_L2;
     std::optional<dt::RationalNumber> dso_discharge_power_L3;
 };
+
+inline IecDerTransferLimits limits_for_connector(IecDerTransferLimits limits, bool three_phase) {
+    if (not three_phase) {
+        limits.nominal_charge_power_L2.reset();
+        limits.nominal_charge_power_L3.reset();
+        limits.nominal_discharge_power_L2.reset();
+        limits.nominal_discharge_power_L3.reset();
+        limits.max_discharge_power_L2.reset();
+        limits.max_discharge_power_L3.reset();
+        limits.dso_discharge_power_L2.reset();
+        limits.dso_discharge_power_L3.reset();
+    }
+    return limits;
+}
+
+inline std::optional<IecDerTransferLimits> limits_for_connector(const std::optional<IecDerTransferLimits>& limits,
+                                                                bool three_phase) {
+    if (not limits.has_value()) {
+        return std::nullopt;
+    }
+    return limits_for_connector(*limits, three_phase);
+}
 
 /// \brief EVSE reactive power capability advertised for AC DER, in var.
 ///
@@ -127,5 +161,34 @@ struct SaeDerTransferLimits {
     EVSEReactivePowerLimits reactive_power_limits;
     GridLimits grid_limits;
 };
+
+inline SaeDerTransferLimits limits_for_connector(SaeDerTransferLimits limits, bool three_phase) {
+    if (not three_phase) {
+        limits.nominal_charge_power_L2.reset();
+        limits.nominal_charge_power_L3.reset();
+        limits.nominal_discharge_power_L2.reset();
+        limits.nominal_discharge_power_L3.reset();
+        limits.max_discharge_power_L2.reset();
+        limits.max_discharge_power_L3.reset();
+        auto& reactive = limits.reactive_power_limits;
+        reactive.maximum_var_absorption_during_charging_L2.reset();
+        reactive.maximum_var_absorption_during_charging_L3.reset();
+        reactive.maximum_var_injection_during_charging_L2.reset();
+        reactive.maximum_var_injection_during_charging_L3.reset();
+        reactive.maximum_var_absorption_during_discharging_L2.reset();
+        reactive.maximum_var_absorption_during_discharging_L3.reset();
+        reactive.maximum_var_injection_during_discharging_L2.reset();
+        reactive.maximum_var_injection_during_discharging_L3.reset();
+    }
+    return limits;
+}
+
+inline std::optional<SaeDerTransferLimits> limits_for_connector(const std::optional<SaeDerTransferLimits>& limits,
+                                                                bool three_phase) {
+    if (not limits.has_value()) {
+        return std::nullopt;
+    }
+    return limits_for_connector(*limits, three_phase);
+}
 
 } // namespace iso15118::d20

@@ -13,6 +13,7 @@ target_include_directories(${TEST_TARGET_NAME} PRIVATE
 )
 
 target_sources(${TEST_TARGET_NAME} PRIVATE
+    AcPhaseLimitsTest.cpp
     DerSetupTest.cpp
     DerChargingParametersTest.cpp
     DerControlsTest.cpp

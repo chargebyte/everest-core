@@ -337,10 +337,11 @@ Result AC_DER_IEC_ChargeParameterDiscovery::feed(Event ev) {
 
         const auto der_control = create_der_control(selected_services.selected_der_control_functions, der_functions);
 
-        const auto& limits = m_ctx.session_config.ac_limits;
-        const auto res =
-            handle_request(*req, m_ctx.session, limits, present_powers, m_ctx.session_config.der_iec_limits,
-                           operating_mode, grid_connection_mode, der_control);
+        const auto three_phase = m_ctx.session.is_three_phase();
+        const auto limits = limits_for_connector(m_ctx.session_config.ac_limits, three_phase);
+        const auto res = handle_request(*req, m_ctx.session, limits, present_powers,
+                                        limits_for_connector(m_ctx.session_config.der_iec_limits, three_phase),
+                                        operating_mode, grid_connection_mode, der_control);
 
         const auto response_code = m_ctx.respond_and_publish_response_code(res);
 

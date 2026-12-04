@@ -2,6 +2,7 @@
 // Copyright Pionix GmbH and Contributors to EVerest
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -10,7 +11,9 @@
 #include <generated/types/iso15118.hpp>
 #include <generated/types/iso15118_vas.hpp>
 
+#include <iso15118/d20/ac_powers.hpp>
 #include <iso15118/d20/ev_information.hpp>
+#include <iso15118/d20/limits.hpp>
 #include <iso15118/io/stream_view.hpp>
 #include <iso15118/message/ac_charge_loop.hpp>
 #include <iso15118/message/ac_charge_parameter_discovery.hpp>
@@ -301,6 +304,48 @@ hlc_failed_reason_at_teardown(const std::optional<iso15118::V2gMessageType>& las
 std::optional<float> convert_from_optional(const std::optional<dt::RationalNumber>& in);
 std::optional<dt::RationalNumber> convert_from_optional(const std::optional<float>& in);
 std::optional<float> convert_from_optional(const std::optional<uint32_t>& in);
+
+// An EVSE AC power value split into the unsuffixed ISO 15118-20 field (L1) and its _L2/_L3 peers
+// [V2G20-1817], [V2G20-1818].
+struct AcPhasePower {
+    float l1{0.0f};
+    std::optional<float> l2;
+    std::optional<float> l3;
+};
+
+enum class AcPhaseSigns {
+    FollowTotal, // active power targets and limits: derived L1 against the total sign is clamped to 0
+    Mixed,       // reactive power: phases may carry opposite signs
+};
+
+// Without any phase value the total is spread evenly over phase_count phases (1 or 3). Without L1 alone,
+// L1 is the total minus the given phases.
+AcPhasePower split_ac_power(const types::units::Power& power, std::size_t phase_count, AcPhaseSigns signs);
+iso15118::d20::AcTargetPower to_ac_target_power(const types::iso15118::AcTargetValues& target_values,
+                                               std::size_t phase_count);
+
+enum class AcLimitBound {
+    Min,
+    Max,
+};
+
+// The maximum decides which of _L2/_L3 exist; a minimum only fills a phase the maximum provides.
+void apply_ac_power_bound(iso15118::d20::Limit<dt::RationalNumber>& l1,
+                          std::optional<iso15118::d20::Limit<dt::RationalNumber>>& l2,
+                          std::optional<iso15118::d20::Limit<dt::RationalNumber>>& l3, const AcPhasePower& power,
+                          AcLimitBound bound);
+
+float total_ac_charge_power(const iso15118::d20::AcTransferLimits& limits);
+
+// Three when a three-phase connector is offered or the maximum carries L2 and L3, otherwise one.
+std::size_t ac_phase_count(const std::optional<types::iso15118::AcEvseMaximumPower>& maximum,
+                           bool three_phase_connector);
+
+// The maximum first and the minimum second, so a phase's minimum survives either order of the two updates.
+void apply_ac_limits(iso15118::d20::AcTransferLimits& limits,
+                     const std::optional<types::iso15118::AcEvseMaximumPower>& maximum,
+                     const std::optional<types::iso15118::AcEvseMinimumPower>& minimum, std::size_t phase_count,
+                     bool negative_bidirectional_limits);
 
 constexpr types::iso15118::ResponseCode
 convert_response_code_types(const iso15118::message_20::datatypes::ResponseCode& code) {

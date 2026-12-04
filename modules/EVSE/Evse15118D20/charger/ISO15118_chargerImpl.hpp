@@ -15,6 +15,7 @@
 // ev@75ac1216-19eb-4182-a85c-820f1fc2c091:v1
 #include <atomic>
 #include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -121,6 +122,8 @@ private:
 
     iso15118::session::EvseSetupConfig setup_config;
     SetupStepsDone setup_steps_done;
+    std::optional<types::iso15118::AcEvseMaximumPower> ac_maximum_limits;
+    std::optional<types::iso15118::AcEvseMinimumPower> ac_minimum_limits;
 
     // The protocol offer as configured (module config, narrowed by update_supported_app_protocols), before
     // the AC filter, plus whether an AC energy transfer mode is configured. apply_supported_protocols()
@@ -204,6 +207,10 @@ private:
     // Re-derives the DER transfer limits and mirrors them into the controller. Call with GEL held, from
     // every handler that writes one of its inputs.
     void update_der_limits_locked();
+    // Caller holds GEL.
+    std::size_t ac_phase_count_locked() const;
+    // Caller holds GEL.
+    void apply_stored_ac_limits_locked();
 
     // Last DER SAE derivation outcome that was logged, so a repeated derivation on unchanged inputs
     // stays quiet. Guarded by GEL.

@@ -96,9 +96,9 @@ d20::DerSaeSetupConfig make_grid_code_config() {
 }
 
 d20::Session make_session(dt::ControlMode control_mode, dt::MobilityNeedsMode mobility_needs_mode,
-                          std::optional<std::uint32_t> ev_supported_modes) {
-    const d20::SelectedServiceParameters service_parameters(dt::ServiceCategory::AC_DER_SAE,
-                                                            dt::AcConnector::ThreePhase, control_mode,
+                          std::optional<std::uint32_t> ev_supported_modes,
+                          dt::AcConnector connector = dt::AcConnector::ThreePhase) {
+    const d20::SelectedServiceParameters service_parameters(dt::ServiceCategory::AC_DER_SAE, connector, control_mode,
                                                             mobility_needs_mode, dt::Pricing::NoPricing, 230);
     d20::Session session{service_parameters};
     if (ev_supported_modes.has_value()) {
@@ -265,10 +265,10 @@ SCENARIO("SAE AC DER charge loop rejections") {
             REQUIRE(call(req, session, in).response_code == dt::ResponseCode::FAILED);
         }
 
-        THEN("A present target active power is still sent") {
+        THEN("A present target active power is still sent, as the sum of its phases") {
             const auto res = call(req, session, Inputs{});
             REQUIRE(res.response_code == dt::ResponseCode::OK);
-            REQUIRE(value_of(std::get<Dynamic_DER_Res>(res.control_mode).target_active_power) == 7000.0f);
+            REQUIRE(value_of(std::get<Dynamic_DER_Res>(res.control_mode).target_active_power) == 14000.0f);
         }
     }
 }
@@ -484,9 +484,9 @@ SCENARIO("SAE AC DER charge loop dynamic mode") {
             REQUIRE(std::holds_alternative<Dynamic_DER_Res>(res.control_mode));
         }
 
-        THEN("The mandatory base target active power is still sent") {
+        THEN("The mandatory base target active power is still sent and carries the sum of all phases") {
             const auto& res_mode = std::get<Dynamic_DER_Res>(res.control_mode);
-            REQUIRE(value_of(res_mode.target_active_power) == 7000.0f);
+            REQUIRE(value_of(res_mode.target_active_power) == 14000.0f);
         }
 
         THEN("The optional target power phase values are withheld") {
@@ -507,6 +507,19 @@ SCENARIO("SAE AC DER charge loop dynamic mode") {
         }
     }
 
+    GIVEN("The phase split is inconsistent with the original aggregate target") {
+        Inputs inputs{};
+        inputs.targets.target_active_power_total = dt::RationalNumber{7000, 0};
+
+        const auto res = call(req, session, inputs);
+
+        THEN("The mandatory base target preserves the original aggregate value") {
+            REQUIRE(res.response_code == dt::ResponseCode::OK);
+            const auto& res_mode = std::get<Dynamic_DER_Res>(res.control_mode);
+            REQUIRE(value_of(res_mode.target_active_power) == 7000.0f);
+        }
+    }
+
     GIVEN("The EV declared the target active power function") {
         const auto declaring_session =
             make_session(dt::ControlMode::Dynamic, dt::MobilityNeedsMode::ProvidedByEvcc, WITH_TARGET_POWER_FUNCTIONS);
@@ -520,6 +533,43 @@ SCENARIO("SAE AC DER charge loop dynamic mode") {
             REQUIRE(value_of(res_mode.target_active_power) == 7000.0f);
             REQUIRE(value_of(res_mode.target_active_power_L2.value()) == 3000.0f);
             REQUIRE(value_of(res_mode.target_active_power_L3.value()) == 4000.0f);
+        }
+    }
+
+    GIVEN("The EV did not declare the target active power function on a single-phase connector") {
+        const auto single_phase_session = make_session(dt::ControlMode::Dynamic, dt::MobilityNeedsMode::ProvidedByEvcc,
+                                                       CHARGE_AND_DISCHARGE_ONLY, dt::AcConnector::SinglePhase);
+        const auto single_phase_req = make_dynamic_request(single_phase_session);
+        Inputs single_phase_inputs{};
+        auto targets = make_target_power();
+        targets.target_active_power_total = dt::RationalNumber{14, 3};
+        single_phase_inputs.targets = d20::targets_for_connector(targets, false);
+        const auto single_phase_res = call(single_phase_req, single_phase_session, single_phase_inputs);
+
+        THEN("The mandatory base target carries the single-phase value") {
+            REQUIRE(single_phase_res.response_code == dt::ResponseCode::OK);
+            const auto& res_mode = std::get<Dynamic_DER_Res>(single_phase_res.control_mode);
+            REQUIRE(value_of(res_mode.target_active_power) == 7000.0f);
+            REQUIRE_FALSE(res_mode.target_active_power_L2.has_value());
+            REQUIRE_FALSE(res_mode.target_active_power_L3.has_value());
+        }
+    }
+
+    GIVEN("The EV declared target active power but the selected connector has one phase") {
+        const auto single_phase_session = make_session(dt::ControlMode::Dynamic, dt::MobilityNeedsMode::ProvidedByEvcc,
+                                                       WITH_TARGET_POWER_FUNCTIONS, dt::AcConnector::SinglePhase);
+        const auto single_phase_req = make_dynamic_request(single_phase_session);
+        Inputs single_phase_inputs{};
+        single_phase_inputs.targets = d20::targets_for_connector(make_target_power(), false);
+
+        const auto single_phase_res = call(single_phase_req, single_phase_session, single_phase_inputs);
+
+        THEN("The base target is the total for the selected connector") {
+            REQUIRE(single_phase_res.response_code == dt::ResponseCode::OK);
+            const auto& res_mode = std::get<Dynamic_DER_Res>(single_phase_res.control_mode);
+            REQUIRE(value_of(res_mode.target_active_power) == 7000.0f);
+            REQUIRE_FALSE(res_mode.target_active_power_L2.has_value());
+            REQUIRE_FALSE(res_mode.target_active_power_L3.has_value());
         }
     }
 }

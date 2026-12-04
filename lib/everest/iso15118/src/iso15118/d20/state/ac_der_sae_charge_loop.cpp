@@ -129,13 +129,15 @@ void fill(Dynamic_DER_Res& out, const AcTargetPower& targets, const d20::AcPrese
         log_state.target_active_power_function_reported = true;
     }
 
-    out.target_active_power = targets.target_active_power.value();
-
-    // Only the base field is mandatory on the wire, so the phase values stay behind the same gate as in
-    // scheduled mode.
-    if (target_active_power_declared) {
+    // [V2G20-1817] When sent alone, the base field carries the sum of all phases. Only the base field is
+    // mandatory on the wire, so phase values stay behind the same gate as in scheduled mode.
+    if (target_active_power_declared and
+        (targets.target_active_power_L2.has_value() or targets.target_active_power_L3.has_value())) {
+        out.target_active_power = targets.target_active_power.value();
         out.target_active_power_L2 = targets.target_active_power_L2;
         out.target_active_power_L3 = targets.target_active_power_L3;
+    } else {
+        out.target_active_power = total_target_active_power(targets).value();
     }
 }
 
@@ -332,9 +334,12 @@ Result AC_DER_SAE_ChargeLoop::feed(Event ev) {
             der_config.has_value() and m_ctx.session.der_control_changed_since_cpd(der_config->revision);
 
         const bool notify_pause = pause_notification.update(pause, stop, m_ctx.session, m_ctx.feedback);
-        const auto res = handle_request(*req, m_ctx.session, stop, notify_pause, target_powers, present_powers,
-                                        dynamic_parameters, m_ctx.session_config.ac_limits,
-                                        m_ctx.session_config.der_sae_limits, der_config, changed_since_cpd, log_state);
+        const auto three_phase = m_ctx.session.is_three_phase();
+        const auto ac_limits = limits_for_connector(m_ctx.session_config.ac_limits, three_phase);
+        const auto sae_limits = limits_for_connector(m_ctx.session_config.der_sae_limits, three_phase);
+        const auto res = handle_request(
+            *req, m_ctx.session, stop, notify_pause, targets_for_connector(target_powers, three_phase), present_powers,
+            dynamic_parameters, ac_limits, sae_limits, der_config, changed_since_cpd, log_state);
 
         const auto response_code = m_ctx.respond_and_publish_response_code(res);
 

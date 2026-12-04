@@ -169,7 +169,8 @@ Result ScheduleExchange::feed(Event ev) {
             max_charge_power.power = m_ctx.session_config.dc_limits.charge_limits.power.max;
         } else if (m_ctx.session.is_ac_charger() or m_ctx.session.is_ac_der_iec_charger() or
                    m_ctx.session.is_ac_der_sae_charger()) {
-            max_charge_power = d20::max_charge_power(m_ctx.session_config.ac_limits);
+            max_charge_power = d20::max_charge_power(
+                d20::limits_for_connector(m_ctx.session_config.ac_limits, m_ctx.session.is_three_phase()));
         }
 
         const auto& selected_services = m_ctx.session.get_selected_services();
@@ -183,7 +184,7 @@ Result ScheduleExchange::feed(Event ev) {
         session::feedback::EvseTransferLimits evse_limits;
         if (m_ctx.session.is_ac_charger() or m_ctx.session.is_ac_der_iec_charger() or
             m_ctx.session.is_ac_der_sae_charger()) {
-            evse_limits = m_ctx.session_config.ac_limits;
+            evse_limits = d20::limits_for_connector(m_ctx.session_config.ac_limits, m_ctx.session.is_three_phase());
         } else if (m_ctx.session.is_dc_charger()) {
             evse_limits = m_ctx.session_config.dc_limits;
         }

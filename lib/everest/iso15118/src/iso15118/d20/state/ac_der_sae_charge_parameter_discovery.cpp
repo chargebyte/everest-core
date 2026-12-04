@@ -198,9 +198,11 @@ Result AC_DER_SAE_ChargeParameterDiscovery::feed(Event ev) {
 
     if (const auto* const req = variant->get_if<message_20::DER_SAE_AC_ChargeParameterDiscoveryRequest>()) {
 
-        const auto& limits = m_ctx.session_config.ac_limits;
+        const auto three_phase = m_ctx.session.is_three_phase();
+        const auto limits = limits_for_connector(m_ctx.session_config.ac_limits, three_phase);
         const auto res = handle_request(*req, m_ctx.session, limits, present_powers,
-                                        m_ctx.session_config.der_sae_limits, m_ctx.session_config.der_sae_setup_config);
+                                        limits_for_connector(m_ctx.session_config.der_sae_limits, three_phase),
+                                        m_ctx.session_config.der_sae_setup_config);
 
         const auto response_code = m_ctx.respond_and_publish_response_code(res);
 

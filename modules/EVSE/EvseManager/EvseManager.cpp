@@ -1821,8 +1821,13 @@ void EvseManager::ready() {
                 const auto phase_count =
                     ampere < 0.0f ? hw_caps.max_phase_count_export : hw_caps.max_phase_count_import;
 
-                types::units::Power target_power = {ampere * static_cast<float>(config.ac_nominal_voltage) *
-                                                    phase_count};
+                const auto per_phase = ampere * static_cast<float>(config.ac_nominal_voltage);
+                types::units::Power target_power = {
+                    per_phase * static_cast<float>(phase_count),
+                    per_phase,
+                    phase_count >= 2 ? std::make_optional(per_phase) : std::nullopt,
+                    phase_count == 3 ? std::make_optional(per_phase) : std::nullopt,
+                };
 
                 // TODO(SL): Adding target frequency
                 // TODO(SL): Adding reactive power

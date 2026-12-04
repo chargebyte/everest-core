@@ -4,7 +4,11 @@
 
 #include <iso15118/detail/d20/state/ac_charge_parameter_discovery.hpp>
 
+#include <iso15118/d20/ac_powers.hpp>
+#include <iso15118/d20/limits.hpp>
 #include <iso15118/session/config.hpp>
+
+#include <utility>
 
 using namespace iso15118;
 
@@ -256,4 +260,123 @@ SCENARIO("AC charge parameter discovery state handling") {
     // GIVEN("Bad Case - Performance Timeout") {} // todo(sl): not here
 
     // GIVEN("Bad Case - Sequence Timeout") {} // todo(sl): not here
+}
+
+SCENARIO("AC charge parameter discovery advertises the phases of the selected connector") {
+    constexpr float phase_w = 7360.0f;
+
+    const auto make_limits = [] {
+        d20::AcTransferLimits limits{};
+        limits.charge_power = {dt::from_float(phase_w), dt::from_float(1380.0f)};
+        limits.charge_power_L2 = d20::Limit<dt::RationalNumber>{dt::from_float(phase_w), dt::from_float(1380.0f)};
+        limits.charge_power_L3 = d20::Limit<dt::RationalNumber>{dt::from_float(phase_w), dt::from_float(1380.0f)};
+        limits.discharge_power_L2 = d20::Limit<dt::RationalNumber>{dt::from_float(phase_w), dt::from_float(0.0f)};
+        limits.discharge_power_L3 = d20::Limit<dt::RationalNumber>{dt::from_float(phase_w), dt::from_float(0.0f)};
+        limits.nominal_frequency = dt::from_float(50.0f);
+        return limits;
+    };
+
+    const auto respond = [&make_limits](dt::AcConnector connector) {
+        const auto session = d20::Session(
+            d20::SelectedServiceParameters(dt::ServiceCategory::AC, connector, dt::ControlMode::Scheduled,
+                                           dt::MobilityNeedsMode::ProvidedByEvcc, dt::Pricing::NoPricing, 230));
+
+        message_20::AC_ChargeParameterDiscoveryRequest req;
+        req.header.session_id = session.get_id();
+        req.header.timestamp = 1691411798;
+        auto& req_out = req.transfer_mode.emplace<AC_ModeReq>();
+        req_out.max_charge_power = dt::from_float(11000.0f);
+        req_out.min_charge_power = dt::from_float(1000.0f);
+
+        const auto limits = d20::limits_for_connector(make_limits(), session.is_three_phase());
+        return std::make_pair(d20::state::handle_request(req, session, limits, d20::AcPresentPower{}),
+                              d20::max_charge_power(limits));
+    };
+
+    GIVEN("A single-phase connector") {
+        const auto [res, max_power] = respond(dt::AcConnector::SinglePhase);
+
+        THEN("Only the L1 limit is advertised, in the response and for the schedule") {
+            REQUIRE(res.response_code == dt::ResponseCode::OK);
+            const auto& mode = std::get<AC_ModeRes>(res.transfer_mode);
+            REQUIRE(dt::from_RationalNumber(mode.max_charge_power) == phase_w);
+            REQUIRE_FALSE(mode.max_charge_power_L2.has_value());
+            REQUIRE_FALSE(mode.max_charge_power_L3.has_value());
+            REQUIRE(dt::from_RationalNumber(max_power.power) == phase_w);
+            REQUIRE_FALSE(max_power.power_L2.has_value());
+            REQUIRE_FALSE(max_power.power_L3.has_value());
+        }
+    }
+
+    GIVEN("A three-phase connector") {
+        const auto [res, max_power] = respond(dt::AcConnector::ThreePhase);
+
+        THEN("L1, L2 and L3 are advertised") {
+            REQUIRE(res.response_code == dt::ResponseCode::OK);
+            const auto& mode = std::get<AC_ModeRes>(res.transfer_mode);
+            REQUIRE(dt::from_RationalNumber(mode.max_charge_power) == phase_w);
+            REQUIRE(dt::from_RationalNumber(mode.max_charge_power_L2.value()) == phase_w);
+            REQUIRE(dt::from_RationalNumber(mode.max_charge_power_L3.value()) == phase_w);
+            REQUIRE(dt::from_RationalNumber(max_power.power_L2.value()) == phase_w);
+            REQUIRE(dt::from_RationalNumber(max_power.power_L3.value()) == phase_w);
+        }
+    }
+
+    GIVEN("Single-phase filtering") {
+        const auto limits = d20::limits_for_connector(make_limits(), false);
+        d20::IecDerTransferLimits der{};
+        der.nominal_charge_power_L2 = dt::from_float(phase_w);
+        der.max_discharge_power_L3 = dt::from_float(phase_w);
+        der.dso_discharge_power_L2 = dt::from_float(phase_w);
+        const auto filtered_der = d20::limits_for_connector(std::make_optional(der), false);
+        d20::SaeDerTransferLimits sae{};
+        sae.nominal_charge_power_L3 = dt::from_float(phase_w);
+        sae.max_discharge_power_L2 = dt::from_float(phase_w);
+        sae.reactive_power_limits.maximum_var_injection_during_charging_L2 = dt::from_float(-1000.0f);
+        const auto filtered_sae = d20::limits_for_connector(std::make_optional(sae), false);
+        const auto kept_sae = d20::limits_for_connector(sae, true);
+
+        THEN("Every _L2/_L3 limit is dropped") {
+            REQUIRE_FALSE(limits.discharge_power_L2.has_value());
+            REQUIRE_FALSE(limits.discharge_power_L3.has_value());
+            REQUIRE(filtered_der.has_value());
+            REQUIRE_FALSE(filtered_der->nominal_charge_power_L2.has_value());
+            REQUIRE_FALSE(filtered_der->max_discharge_power_L3.has_value());
+            REQUIRE_FALSE(filtered_der->dso_discharge_power_L2.has_value());
+            REQUIRE(filtered_sae.has_value());
+            REQUIRE_FALSE(filtered_sae->nominal_charge_power_L3.has_value());
+            REQUIRE_FALSE(filtered_sae->max_discharge_power_L2.has_value());
+            REQUIRE_FALSE(filtered_sae->reactive_power_limits.maximum_var_injection_during_charging_L2.has_value());
+            REQUIRE(kept_sae.nominal_charge_power_L3.has_value());
+        }
+    }
+}
+
+SCENARIO("AC targets follow the phases of the selected connector") {
+    d20::AcTargetPower targets{};
+    targets.target_active_power = dt::from_float(7360.0f);
+    targets.target_active_power_L2 = dt::from_float(7360.0f);
+    targets.target_active_power_L3 = dt::from_float(7360.0f);
+    targets.target_reactive_power_L2 = dt::from_float(100.0f);
+    targets.target_frequency = dt::from_float(50.0f);
+
+    GIVEN("A single-phase connector") {
+        const auto filtered = d20::targets_for_connector(targets, false);
+        THEN("Only the L1 target and the frequency remain") {
+            REQUIRE(dt::from_RationalNumber(filtered.target_active_power.value()) == 7360.0f);
+            REQUIRE_FALSE(filtered.target_active_power_L2.has_value());
+            REQUIRE_FALSE(filtered.target_active_power_L3.has_value());
+            REQUIRE_FALSE(filtered.target_reactive_power_L2.has_value());
+            REQUIRE(filtered.target_frequency.has_value());
+        }
+    }
+
+    GIVEN("A three-phase connector") {
+        const auto kept = d20::targets_for_connector(targets, true);
+        THEN("All phases remain") {
+            REQUIRE(kept.target_active_power_L2.has_value());
+            REQUIRE(kept.target_active_power_L3.has_value());
+            REQUIRE(kept.target_reactive_power_L2.has_value());
+        }
+    }
 }
