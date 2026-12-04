@@ -11,11 +11,21 @@
 #include <fmt/format.h>
 
 #include "SessionLog.hpp"
+#include "dc_compatibility.hpp"
 #include "energy_transfer_modes.hpp"
 
 namespace module {
 
 namespace evse {
+
+void evse_managerImpl::shutdown() {
+}
+
+types::iso15118::DcCompatibilityResult evse_managerImpl::handle_check_dc_charge_parameters(
+    types::iso15118::ServiceCategory& service, types::iso15118::DcEvMaximumLimits& ev_limits,
+    types::iso15118::DcEvseMaximumLimits& maximum_limits, types::iso15118::DcEvseMinimumLimits& minimum_limits) {
+    return module::check_dc_charge_parameters(service, ev_limits, maximum_limits, minimum_limits);
+}
 
 bool str_to_bool(const std::string& data) {
     if (data == "true") {

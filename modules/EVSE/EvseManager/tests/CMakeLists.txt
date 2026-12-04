@@ -21,6 +21,7 @@ target_sources(${TEST_TARGET_NAME} PRIVATE
     EventQueueTest.cpp
     ErrorHandlingTest.cpp
     DcSetpointTest.cpp
+    DcCompatibilityTest.cpp
     IECStateMachineTest.cpp
     PpAmpacityForwarderTest.cpp
     OverVoltageMonitorTest.cpp
@@ -38,6 +39,7 @@ target_sources(${TEST_TARGET_NAME} PRIVATE
     ../backtrace.cpp
     ../energy_transfer_modes.cpp
     ../dc_setpoint.cpp
+    ../dc_compatibility.cpp
     ../powermeter_limits.cpp
     ../cable_check/PowerSupplyMeasurementWaiter.cpp
     ../over_voltage/OverVoltageMonitor.cpp

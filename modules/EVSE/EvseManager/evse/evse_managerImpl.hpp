@@ -5,7 +5,7 @@
 
 //
 // AUTO GENERATED - MARKED REGIONS WILL BE KEPT
-// template version 3
+// template version 4
 //
 
 #include <generated/interfaces/evse_manager/Implementation.hpp>
@@ -37,6 +37,11 @@ public:
 
 protected:
     // command handler functions (virtual)
+    virtual types::iso15118::DcCompatibilityResult
+    handle_check_dc_charge_parameters(types::iso15118::ServiceCategory& service,
+                                      types::iso15118::DcEvMaximumLimits& ev_limits,
+                                      types::iso15118::DcEvseMaximumLimits& maximum_limits,
+                                      types::iso15118::DcEvseMinimumLimits& minimum_limits) override;
     virtual types::evse_manager::Evse handle_get_evse() override;
     virtual bool handle_enable_disable(int& connector_id,
                                        types::evse_manager::EnableDisableSource& cmd_source) override;
@@ -66,6 +71,7 @@ private:
 
     virtual void init() override;
     virtual void ready() override;
+    void shutdown() override;
 
     // ev@3370e4dd-95f4-47a9-aaec-ea76f34a66c9:v1
     // insert your private definitions here

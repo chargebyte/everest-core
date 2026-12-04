@@ -22,6 +22,14 @@ struct evse_managerImplStub : public evse_managerImplBase {
     virtual types::evse_manager::Evse handle_get_evse() {
         return types::evse_manager::Evse();
     }
+    types::iso15118::DcCompatibilityResult
+    handle_check_dc_charge_parameters(types::iso15118::ServiceCategory&, types::iso15118::DcEvMaximumLimits&,
+                                      types::iso15118::DcEvseMaximumLimits&,
+                                      types::iso15118::DcEvseMinimumLimits&) override {
+        types::iso15118::DcCompatibilityResult result;
+        result.status = types::iso15118::DcCompatibilityStatus::Unavailable;
+        return result;
+    }
     virtual bool handle_enable(int& connector_id) {
         return true;
     }
