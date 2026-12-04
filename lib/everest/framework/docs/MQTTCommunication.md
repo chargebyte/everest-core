@@ -29,6 +29,13 @@ The payload contains the actual variable data in the `data` field.
 
 ## 2. Commands (Cmds)
 
+A command definition may set `timeout_ms` to a positive integer to bound the caller's wait
+for its result. Without this attribute the timeout is 120,000 ms. It applies to C++, Python,
+JavaScript and Rust callers through the shared framework runtime; generated command signatures
+and MQTT payloads are unchanged. A timeout raises the existing `CmdTimeout` error and removes
+the result subscription. It does not cancel execution of the handler. Handlers whose results
+can time out must account for that distinction when changing state.
+
 The following structure applies for command topics. Modules that provide (implement) the command subscribe to the command topic, while modules that call the command publish to it. Each command call generates a unique UUID as the call ID. The origin field identifies the calling module. Command handlers process the request and publish responses to a separate response topic.
 
 ### Topic Structure

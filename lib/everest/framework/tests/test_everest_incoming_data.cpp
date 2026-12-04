@@ -2,12 +2,14 @@
 // Copyright Pionix GmbH and Contributors to EVerest
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <framework/everest.hpp>
 #include <tests/mock_mqtt_abstraction.hpp>
 #include <utils/config.hpp>
 #include <utils/conversions.hpp>
 
+#include <chrono>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -21,11 +23,14 @@ json value_schema() {
     return {{"type", "object"}, {"required", {"x"}}, {"properties", {{"x", {{"type", "integer"}}}}}};
 }
 
-json serialized_config() {
-    const json interface = {
+json serialized_config(int timeout_ms = 0) {
+    json interface = {
         {"cmds", {{"set_value", {{"arguments", {{"value", value_schema()}}}, {"result", {{"type", "null"}}}}}}},
         {"vars", {{"state", value_schema()}}},
         {"errors", json::object()}};
+    if (timeout_ms > 0) {
+        interface["cmds"]["set_value"]["timeout_ms"] = timeout_ms;
+    }
     const json manifest = {{"provides", {{"main", {{"interface", "test_if"}}}}},
                            {"requires", {{"r", {{"interface", "test_if"}}}}}};
     return {
@@ -50,9 +55,9 @@ int convert_value(const json& data) {
 
 class EverestFixture {
 public:
-    explicit EverestFixture(bool validate_schema = false) :
+    explicit EverestFixture(bool validate_schema = false, int timeout_ms = 0) :
         mqtt(std::make_shared<Everest::tests::MockMQTTAbstraction>()),
-        config(Everest::MQTTSettings{}, serialized_config()),
+        config(Everest::MQTTSettings{}, serialized_config(timeout_ms)),
         everest("test_module", config, validate_schema, mqtt, "telemetry/", false) {
     }
 
@@ -214,4 +219,46 @@ TEST_CASE("Cmd result arriving after the call gave up is ignored", "[everest][cm
 
     CHECK(fixture.mqtt->registered_handlers().count(response_topic) == 0);
     CHECK_NOTHROW((*result_handler->handler)(response_topic, json{{"id", call_id}, {"retval", nullptr}}));
+}
+
+TEST_CASE("Command-specific timeout bounds the wait and unregisters late results", "[everest][cmd_result]") {
+    EverestFixture fixture(false, 20);
+    const auto start = std::chrono::steady_clock::now();
+    CHECK_THROWS_AS(fixture.everest.call_cmd({"r", 0}, "set_value", {{"value", {{"x", 1}}}}), Everest::CmdTimeout);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    CHECK(elapsed >= std::chrono::milliseconds(20));
+    CHECK(elapsed < std::chrono::milliseconds(900));
+
+    for (const auto& [topic, handler] : fixture.mqtt->handler_history()) {
+        if (handler->type == HandlerType::Result) {
+            CHECK(fixture.mqtt->registered_handlers().count(topic) == 0);
+            CHECK_NOTHROW((*handler->handler)(topic, json{{"id", handler->id}, {"retval", nullptr}}));
+        }
+    }
+}
+
+TEST_CASE("Command results work with both default and command-specific timeouts", "[everest][cmd_result]") {
+    class ReplyingMqtt : public Everest::tests::MockMQTTAbstraction {
+    public:
+        using MockMQTTAbstraction::publish;
+        void publish(const std::string& topic, const json& payload, Everest::QOS qos, bool retain = false,
+                     bool record_retained = true) override {
+            MockMQTTAbstraction::publish(topic, payload, qos, retain, record_retained);
+            const auto response_topic = topic + "/response/test_module";
+            const auto found = registered_handlers().find(response_topic);
+            if (found != registered_handlers().end()) {
+                (*found->second->handler)(response_topic, {{"id", payload.at("data").at("id")}, {"retval", nullptr}});
+            }
+        }
+    };
+    const auto timeout_ms = GENERATE(0, 20);
+    auto mqtt = std::make_shared<ReplyingMqtt>();
+    const Everest::Config config(Everest::MQTTSettings{}, serialized_config(timeout_ms));
+    Everest::Everest everest("test_module", config, false, mqtt, "telemetry/", false);
+    CHECK(everest.call_cmd({"r", 0}, "set_value", {{"value", {{"x", 1}}}}).is_null());
+    for (const auto& [topic, handler] : mqtt->handler_history()) {
+        if (handler->type == HandlerType::Result) {
+            CHECK(mqtt->registered_handlers().count(topic) == 0);
+        }
+    }
 }
