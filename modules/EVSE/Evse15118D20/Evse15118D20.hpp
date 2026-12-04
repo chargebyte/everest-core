@@ -17,6 +17,7 @@
 
 // headers for required interface implementations
 #include <generated/interfaces/ISO15118_vas/Interface.hpp>
+#include <generated/interfaces/evse_manager/Interface.hpp>
 #include <generated/interfaces/evse_security/Interface.hpp>
 
 // ev@4bf81b14-a215-475c-a1d3-0a484ae48918:v1
@@ -60,12 +61,15 @@ public:
     Evse15118D20() = delete;
     Evse15118D20(const ModuleInfo& info, std::unique_ptr<ISO15118_chargerImplBase> p_charger,
                  std::unique_ptr<iso15118_extensionsImplBase> p_extensions,
-                 std::unique_ptr<grid_supportImplBase> p_grid_support, std::unique_ptr<evse_securityIntf> r_security,
+                 std::unique_ptr<grid_supportImplBase> p_grid_support,
+                 std::vector<std::unique_ptr<evse_managerIntf>> r_evse_manager,
+                 std::unique_ptr<evse_securityIntf> r_security,
                  std::vector<std::unique_ptr<ISO15118_vasIntf>> r_iso15118_vas, Conf& config) :
         ModuleBase(info),
         p_charger(std::move(p_charger)),
         p_extensions(std::move(p_extensions)),
         p_grid_support(std::move(p_grid_support)),
+        r_evse_manager(std::move(r_evse_manager)),
         r_security(std::move(r_security)),
         r_iso15118_vas(std::move(r_iso15118_vas)),
         config(config){};
@@ -73,6 +77,7 @@ public:
     const std::unique_ptr<ISO15118_chargerImplBase> p_charger;
     const std::unique_ptr<iso15118_extensionsImplBase> p_extensions;
     const std::unique_ptr<grid_supportImplBase> p_grid_support;
+    const std::vector<std::unique_ptr<evse_managerIntf>> r_evse_manager;
     const std::unique_ptr<evse_securityIntf> r_security;
     const std::vector<std::unique_ptr<ISO15118_vasIntf>> r_iso15118_vas;
     const Conf& config;

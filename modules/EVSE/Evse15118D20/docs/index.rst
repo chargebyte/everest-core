@@ -14,6 +14,35 @@ and ``supported_DIN70121``). DIN SPEC 70121 sends the EVSEID from EvseManager's
 is empty the eMI3 ``evse_id`` is packed instead, which only works for ids made of
 digits and ``*``, so an eMI3 id like ``DE*PNX*E12345*1`` is sent as ``0x00``.
 
+DC charge parameter compatibility
+=================================
+
+For ISO 15118-20 DC, DC_BPT, MCS and MCS_BPT, connect the optional
+``evse_manager`` requirement to the ``evse`` implementation of the EvseManager
+whose ``hlc`` requirement points to this charger. AC and ISO 15118-2/DIN sessions
+do not use this connection.
+
+Before preparing ``DC_ChargeParameterDiscoveryRes``, the stack calls a synchronous
+application callback. The module passes the EV maximum charge limits, selected
+service and the EVSE capability snapshot to EvseManager's
+``check_dc_charge_parameters`` command. The command calculates the offer without
+changing session state. The snapshot keeps the calculation consistent with the
+limits used to construct the response, including nominal values and encoding.
+
+The command has a 1,000 ms response timeout. This is an internal budget within
+the 1.5 s SECC message performance time of ISO 15118-20:2022, Table 215;
+it is not a replacement for measuring the complete protocol response time.
+An incompatible result produces ``FAILED_WrongChargeParameter``. A missing
+connection, unavailable result or failed command produces ``FAILED`` and stops
+the session. Accepted limits are stored as the session's CPD bounds.
+
+For unidirectional MCS, IEC 61851-23-3:2026 CC.5.6 e) uses the EV's reported
+maximum power directly, including zero. The 200 kW fallback of
+IEC 61851-23:2023 CC.5.6 2) c) remains in the DC, DC_BPT and MCS_BPT policies.
+BPT compatibility calculations and discharge limits are preserved; extending
+their normative coverage is a separate change. IEC 61851-23-3:2026 does not
+specify complete bidirectional-system requirements.
+
 TLS and SECC leaf certificates
 ==============================
 

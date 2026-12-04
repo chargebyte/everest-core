@@ -86,6 +86,9 @@ SCENARIO("ISO15118-20 DC schedule exchange offers the maximum of the charge para
 
     std::optional<d20::PauseContext> pause_ctx{std::nullopt};
     session::feedback::Callbacks callbacks{};
+    callbacks.check_dc_charge_parameters = [](auto, const auto&, const d20::DcTransferLimits& limits) {
+        return session::feedback::DcCompatibilityResult{true, limits};
+    };
 
     auto state_helper = FsmStateHelper(session::SessionConfig(evse_setup), pause_ctx, callbacks);
     auto& ctx = state_helper.get_context();

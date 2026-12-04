@@ -157,6 +157,22 @@ Run the GDB debugger with the following configuration:
 
 Replace the `program` path to any test executable you are debugging.
 
+DC compatibility callback
+-------------------------
+
+Applications serving ISO 15118-20 DC, DC_BPT, MCS or MCS_BPT must supply
+`session::feedback::Callbacks::check_dc_charge_parameters`. The callback receives
+the selected service, the EV maximum charge limits and the EVSE capability snapshot.
+It returns a compatibility decision with the adjusted `DcTransferLimits`, or
+`std::nullopt` when the calculation is unavailable. It runs synchronously while
+processing `DC_ChargeParameterDiscoveryReq`, so the application must bound its
+execution within the total response budget of 1.5 s (ISO 15118-20:2022, Table 215).
+
+Session and service validation, response codes and state transitions remain in
+the stack. An incompatible decision produces `FAILED_WrongChargeParameter`;
+an absent callback or unavailable result produces `FAILED`. Only accepted results
+are committed as CPD bounds. ISO 15118-2, DIN and AC do not use this callback.
+
 Acknowledgment
 --------------
 

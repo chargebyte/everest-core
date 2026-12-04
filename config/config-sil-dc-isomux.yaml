@@ -16,6 +16,9 @@ active_modules:
       tls_negotiation_strategy: ACCEPT_CLIENT_OFFER
       enable_sdp_server: false
     connections:
+      evse_manager:
+        - module_id: evse_manager
+          implementation_id: evse
       security:
         - module_id: evse_security
           implementation_id: main

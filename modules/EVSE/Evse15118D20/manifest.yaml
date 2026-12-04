@@ -182,6 +182,10 @@ provides:
       relayed to the EV as AC_DER_IEC control functions at the next V2G
       session; non-curve directives are logged and skipped.
 requires:
+  evse_manager:
+    interface: evse_manager
+    min_connections: 0
+    max_connections: 1
   security:
     interface: evse_security
   iso15118_vas:

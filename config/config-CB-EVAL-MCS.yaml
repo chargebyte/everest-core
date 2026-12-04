@@ -32,6 +32,9 @@ active_modules:
       # other ipv6 interfaces and the EV must find us on the SPE link.
       device: cb_plc
     connections:
+      evse_manager:
+        - module_id: evse_manager
+          implementation_id: evse
       security:
         - module_id: evse_security
           implementation_id: main
