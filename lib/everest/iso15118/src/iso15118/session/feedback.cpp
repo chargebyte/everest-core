@@ -29,6 +29,15 @@ void Feedback::dc_evse_adjusted_limits(const d20::DcTransferLimits& adjusted_lim
     call_if_available(callbacks.dc_evse_adjusted_limits, adjusted_limits);
 }
 
+std::optional<feedback::DcCompatibilityResult>
+Feedback::check_dc_charge_parameters(dt::ServiceCategory service, const feedback::DcMaximumLimits& ev_limits,
+                                     const d20::DcTransferLimits& evse_limits) const {
+    if (not callbacks.check_dc_charge_parameters) {
+        return std::nullopt;
+    }
+    return callbacks.check_dc_charge_parameters(service, ev_limits, evse_limits);
+}
+
 void Feedback::dc_ev_status(const feedback::DcEvStatus& ev_status) const {
     call_if_available(callbacks.dc_ev_status, ev_status);
 }

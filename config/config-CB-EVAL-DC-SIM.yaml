@@ -110,9 +110,11 @@ active_modules:
       tls_negotiation_strategy: ENFORCE_NO_TLS
       supported_DIN70121: false
       supported_ISO15118_2: true
-    connections: {}
     module: Evse15118D20
     connections:
+      evse_manager:
+        - module_id: connector_1
+          implementation_id: evse
       security:
         - module_id: evse_security
           implementation_id: main

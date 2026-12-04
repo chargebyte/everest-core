@@ -14,6 +14,9 @@ active_modules:
       # voltage, which the SIL voltage-source supply outputs verbatim (OVM trip at 900 V).
       supported_scheduled_mode: true
     connections:
+      evse_manager:
+        - module_id: evse_manager
+          implementation_id: evse
       security:
         - module_id: evse_security
           implementation_id: main

@@ -1201,6 +1201,63 @@ iso15118::session::feedback::Callbacks ISO15118_chargerImpl::create_callbacks() 
         publish_dc_evse_adjusted_maximum_limits(to_adjusted_evse_maximum_limits(adjusted_limits));
     };
 
+    callbacks.check_dc_charge_parameters =
+        [this](dt::ServiceCategory service, const feedback::DcMaximumLimits& ev_limits,
+               const iso15118::d20::DcTransferLimits& evse_limits) -> std::optional<feedback::DcCompatibilityResult> {
+        if (mod->r_evse_manager.empty()) {
+            EVLOG_error << "DC ChargeParameterDiscovery requires an evse_manager connection";
+            return std::nullopt;
+        }
+        const auto maximum_limits = to_adjusted_evse_maximum_limits(evse_limits);
+        const types::iso15118::DcEvseMinimumLimits minimum_limits{
+            dt::from_RationalNumber(evse_limits.charge_limits.current.min),
+            dt::from_RationalNumber(evse_limits.voltage.min),
+            dt::from_RationalNumber(evse_limits.charge_limits.power.min)};
+        types::iso15118::ServiceCategory converted_service;
+        switch (service) {
+        case dt::ServiceCategory::DC:
+            converted_service = types::iso15118::ServiceCategory::DC;
+            break;
+        case dt::ServiceCategory::DC_BPT:
+            converted_service = types::iso15118::ServiceCategory::DC_BPT;
+            break;
+        case dt::ServiceCategory::MCS:
+            converted_service = types::iso15118::ServiceCategory::MCS;
+            break;
+        case dt::ServiceCategory::MCS_BPT:
+            converted_service = types::iso15118::ServiceCategory::MCS_BPT;
+            break;
+        default:
+            return std::nullopt;
+        }
+        try {
+            const auto result = mod->r_evse_manager[0]->call_check_dc_charge_parameters(
+                converted_service, {ev_limits.current, ev_limits.power, ev_limits.voltage}, maximum_limits,
+                minimum_limits);
+            if (result.status == types::iso15118::DcCompatibilityStatus::Unavailable or not result.maximum_limits) {
+                EVLOG_error << "DC compatibility calculation is unavailable";
+                return std::nullopt;
+            }
+            auto limits = evse_limits;
+            const auto& adjusted = *result.maximum_limits;
+            const auto encode_maximum = [service](float value) {
+                auto encoded = dt::from_float(value);
+                if (service == dt::ServiceCategory::MCS and dt::from_RationalNumber(encoded) > value) {
+                    --encoded.value;
+                }
+                return encoded;
+            };
+            limits.voltage.max = encode_maximum(adjusted.evse_maximum_voltage_limit);
+            limits.charge_limits.current.max = encode_maximum(adjusted.evse_maximum_current_limit);
+            limits.charge_limits.power.max = encode_maximum(adjusted.evse_maximum_power_limit);
+            return feedback::DcCompatibilityResult{result.status == types::iso15118::DcCompatibilityStatus::Accepted,
+                                                   limits};
+        } catch (const std::exception& e) {
+            EVLOG_error << "DC compatibility command failed: " << e.what();
+            return std::nullopt;
+        }
+    };
+
     callbacks.ac_limits = [this](const feedback::AcLimits& limits) {
         if (const auto* ac_transfer_mode = std::get_if<dt::AC_CPDReqEnergyTransferMode>(&limits)) {
             publish_ac_ev_power_limits(fill_ac_ev_power_limits(*ac_transfer_mode));

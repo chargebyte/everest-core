@@ -13,6 +13,9 @@ active_modules:
     config_module:
       device: auto
     connections:
+      evse_manager:
+        - module_id: evse_manager
+          implementation_id: evse
       security:
         - module_id: evse_security
           implementation_id: main

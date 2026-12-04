@@ -6,6 +6,9 @@ active_modules:
       supported_ISO15118_2: true
       supported_DIN70121: true
     connections:
+      evse_manager:
+        - module_id: evse_manager
+          implementation_id: evse
       security:
         - module_id: evse_security
           implementation_id: main
