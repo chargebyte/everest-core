@@ -45,6 +45,21 @@ to this command. Discharge limits remain unchanged; this does not establish
 complete BPT compatibility coverage. IEC 61851-23-3:2026 does not specify complete
 bidirectional-system requirements.
 
+Maximum charge limits are encoded conservatively for all D20 DC services: the
+wire value must not exceed the calculated limit. An accepted result that cannot
+be encoded inside the EVSE capability range is treated as unavailable.
+
+The ``everest-core_dc_compatibility_tests`` target covers the CPD state machine,
+generated requirement, framework command handling and EvseManager calculation
+using a simulated MQTT transport. It also covers rejected/unavailable results,
+missing connections, handler errors, malformed replies, timeout/late replies,
+snapshot changes and maximum-limit encoding. ``everest-core_EvseManager_tests``
+covers calculation boundaries and invalid inputs. ``test_session`` covers limit
+updates queued during CPD and subsequent reductions and increases within the
+accepted bounds. These tests do not establish the complete response time on a
+real target; measure request-to-response latency there, including transport,
+under representative load against ISO 15118-20:2022 Table 215.
+
 TLS and SECC leaf certificates
 ==============================
 

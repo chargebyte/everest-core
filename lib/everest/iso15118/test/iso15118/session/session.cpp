@@ -20,8 +20,16 @@
 
 #include <iso15118/message/authorization.hpp>
 #include <iso15118/message/authorization_setup.hpp>
+#include <iso15118/message/dc_cable_check.hpp>
+#include <iso15118/message/dc_charge_loop.hpp>
+#include <iso15118/message/dc_charge_parameter_discovery.hpp>
+#include <iso15118/message/dc_pre_charge.hpp>
 #include <iso15118/message/decode.hpp>
+#include <iso15118/message/power_delivery.hpp>
+#include <iso15118/message/schedule_exchange.hpp>
+#include <iso15118/message/service_detail.hpp>
 #include <iso15118/message/service_discovery.hpp>
+#include <iso15118/message/service_selection.hpp>
 #include <iso15118/message/session_setup.hpp>
 #include <iso15118/message/session_stop.hpp>
 #include <iso15118/message/variant.hpp>
@@ -826,4 +834,170 @@ TEST_CASE_METHOD(SessionFixture, "An ISO 15118-20 session that ends without paus
     session->poll();
     REQUIRE(session->is_finished());
     REQUIRE_FALSE(pause_ctx.has_value());
+}
+
+TEST_CASE_METHOD(SessionFixture, "DC limit updates queued during CPD are applied within the accepted bounds") {
+    constexpr auto dc_payload = iso15118::v2gtp::PayloadType::Part20DC;
+    auto config = make_eim_session_config();
+    config.evse_id = "DE*EVR*E00000*1";
+    config.supported_energy_transfer_services = {dt::ServiceCategory::DC};
+    auto& capabilities = config.powersupply_limits;
+    capabilities.voltage = {{1000, 0}, {100, 0}};
+    capabilities.charge_limits.current = {{500, 0}, {5, 0}};
+    capabilities.charge_limits.power = {{300, 3}, {1, 3}};
+    config.dc_limits = capabilities;
+
+    auto adjusted = capabilities;
+    adjusted.voltage.max = {450, 0};
+    adjusted.charge_limits.current.max = {125, 0};
+    adjusted.charge_limits.power.max = {50, 3};
+    auto updated = capabilities;
+    updated.voltage.max = {420, 0};
+    updated.charge_limits.current.max = {60, 0};
+    updated.charge_limits.power.max = {20, 3};
+    std::unique_ptr<iso15118::Session> session;
+    callbacks.check_dc_charge_parameters = [&](auto service, const auto& ev, const auto& snapshot) {
+        REQUIRE(service == dt::ServiceCategory::DC);
+        REQUIRE(ev.power == 50000.0f);
+        REQUIRE(dt::from_RationalNumber(snapshot.charge_limits.power.max) == 300000.0f);
+        session->push_control_event(updated);
+        auto new_capabilities = capabilities;
+        new_capabilities.charge_limits.power.max = {250, 3};
+        session->push_control_event(iso15118::d20::UpdatePowersupplyLimits{new_capabilities});
+        REQUIRE(dt::from_RationalNumber(snapshot.charge_limits.power.max) == 300000.0f);
+        return iso15118::session::feedback::DcCompatibilityResult{true, adjusted};
+    };
+    session = make_session(config, true);
+    const auto poll_response = [&] {
+        // Advance the fake clock past the Session's minimum response interval without sleeping.
+        now += 200ms;
+        session->poll();
+        REQUIRE_FALSE(conn->written.empty());
+    };
+    conn->fire(iso15118::io::ConnectionEvent::ACCEPTED);
+    iso15118::message_20::SessionSetupRequest setup{};
+    setup.evccid = "EVCC";
+    queue_request(*conn, setup);
+    poll_response();
+    const auto id = response_from_wire<iso15118::message_20::SessionSetupResponse>(*conn).header.session_id;
+    iso15118::message_20::AuthorizationSetupRequest authorization_setup{};
+    authorization_setup.header = {id, 0};
+    queue_request(*conn, authorization_setup);
+    poll_response();
+    REQUIRE(response_from_wire<iso15118::message_20::AuthorizationSetupResponse>(*conn).response_code ==
+            dt::ResponseCode::OK);
+    queue_authorization(*conn, id);
+    poll_response();
+    session->push_control_event(iso15118::d20::AuthorizationResponse{true});
+    queue_authorization(*conn, id);
+    poll_response();
+    REQUIRE(response_from_wire<iso15118::message_20::AuthorizationResponse>(*conn).evse_processing ==
+            dt::Processing::Finished);
+    iso15118::message_20::ServiceDiscoveryRequest discovery{};
+    discovery.header = {id, 0};
+    queue_request(*conn, discovery);
+    poll_response();
+    REQUIRE(response_from_wire<iso15118::message_20::ServiceDiscoveryResponse>(*conn).response_code ==
+            dt::ResponseCode::OK);
+    queue_request(*conn,
+                  iso15118::message_20::ServiceDetailRequest{{id, 0}, static_cast<uint16_t>(dt::ServiceCategory::DC)});
+    poll_response();
+    const auto detail = response_from_wire<iso15118::message_20::ServiceDetailResponse>(*conn);
+    REQUIRE(detail.response_code == dt::ResponseCode::OK);
+    REQUIRE_FALSE(detail.service_parameter_list.empty());
+    iso15118::message_20::ServiceSelectionRequest selection{};
+    selection.header = {id, 0};
+    selection.selected_energy_transfer_service = {dt::ServiceCategory::DC, detail.service_parameter_list.front().id};
+    queue_request(*conn, selection);
+    poll_response();
+    REQUIRE(response_from_wire<iso15118::message_20::ServiceSelectionResponse>(*conn).response_code ==
+            dt::ResponseCode::OK);
+
+    iso15118::message_20::DC_ChargeParameterDiscoveryRequest cpd{};
+    cpd.header = {id, 0};
+    auto& mode = cpd.transfer_mode.emplace<dt::DC_CPDReqEnergyTransferMode>();
+    mode.max_voltage = {400, 0};
+    mode.max_charge_current = {125, 0};
+    mode.max_charge_power = {50, 3};
+    queue_request(*conn, cpd, dc_payload);
+    poll_response();
+    const auto offer = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(*conn, dc_payload);
+    REQUIRE(offer.response_code == dt::ResponseCode::OK);
+    REQUIRE(dt::from_RationalNumber(std::get<dt::DC_CPDResEnergyTransferMode>(offer.transfer_mode).max_charge_power) ==
+            50000.0f);
+
+    iso15118::message_20::ScheduleExchangeRequest schedule{};
+    schedule.header = {id, 0};
+    schedule.max_supporting_points = 12;
+    schedule.control_mode.emplace<dt::Scheduled_SEReqControlMode>();
+    queue_request(*conn, schedule);
+    poll_response();
+    const auto schedules = response_from_wire<iso15118::message_20::ScheduleExchangeResponse>(*conn);
+    REQUIRE(schedules.response_code == dt::ResponseCode::OK);
+    REQUIRE(schedules.processing == dt::Processing::Finished);
+    REQUIRE(std::holds_alternative<dt::Scheduled_SEResControlMode>(schedules.control_mode));
+    const auto& tuples = std::get<dt::Scheduled_SEResControlMode>(schedules.control_mode).schedule_tuple;
+    REQUIRE_FALSE(tuples.empty());
+    const auto& entries = tuples.front().charging_schedule.power_schedule.entries;
+    REQUIRE_FALSE(entries.empty());
+    REQUIRE(dt::from_RationalNumber(entries.front().power) == 50000.0f);
+
+    session->push_control_event(iso15118::d20::CableCheckFinished{true});
+    queue_request(*conn, iso15118::message_20::DC_CableCheckRequest{{id, 0}}, dc_payload);
+    poll_response();
+    REQUIRE(response_from_wire<iso15118::message_20::DC_CableCheckResponse>(*conn, dc_payload).processing ==
+            dt::Processing::Finished);
+    iso15118::message_20::DC_PreChargeRequest precharge{};
+    precharge.header = {id, 0};
+    precharge.processing = dt::Processing::Finished;
+    precharge.present_voltage = {400, 0};
+    precharge.target_voltage = {400, 0};
+    queue_request(*conn, precharge, dc_payload);
+    poll_response();
+    REQUIRE(response_from_wire<iso15118::message_20::DC_PreChargeResponse>(*conn, dc_payload).response_code ==
+            dt::ResponseCode::OK);
+    iso15118::message_20::PowerDeliveryRequest delivery{};
+    delivery.header = {id, 0};
+    delivery.processing = dt::Processing::Finished;
+    delivery.charge_progress = dt::Progress::Start;
+    queue_request(*conn, delivery);
+    poll_response();
+    REQUIRE(response_from_wire<iso15118::message_20::PowerDeliveryResponse>(*conn).response_code ==
+            dt::ResponseCode::OK);
+
+    const auto check_loop = [&](float power, float current, float voltage) {
+        iso15118::message_20::DC_ChargeLoopRequest loop{};
+        loop.header = {id, 0};
+        loop.present_voltage = {400, 0};
+        auto& control = loop.control_mode.emplace<dt::Scheduled_DC_CLReqControlMode>();
+        control.target_current = {50, 0};
+        control.target_voltage = {400, 0};
+        queue_request(*conn, loop, dc_payload);
+        poll_response();
+        const auto response = response_from_wire<iso15118::message_20::DC_ChargeLoopResponse>(*conn, dc_payload);
+        REQUIRE(response.response_code == dt::ResponseCode::OK);
+        const auto& limits = std::get<dt::Scheduled_DC_CLResControlMode>(response.control_mode);
+        REQUIRE(limits.max_charge_power);
+        REQUIRE(limits.max_charge_current);
+        REQUIRE(limits.max_voltage);
+        REQUIRE(limits.min_charge_power);
+        REQUIRE(dt::from_RationalNumber(*limits.max_charge_power) == power);
+        REQUIRE(dt::from_RationalNumber(*limits.max_charge_current) == current);
+        REQUIRE(dt::from_RationalNumber(*limits.max_voltage) == voltage);
+        REQUIRE(dt::from_RationalNumber(*limits.min_charge_power) == 1000.0f);
+    };
+    // The queued reduction is effective; the capability update did not replace the active DC limits.
+    check_loop(20000.0f, 60.0f, 420.0f);
+    updated = capabilities;
+    updated.charge_limits.power.max = {70, 3};
+    updated.charge_limits.power.min = {0, 0};
+    session->push_control_event(updated);
+    check_loop(50000.0f, 125.0f, 450.0f);
+    updated.charge_limits.power.max = {10, 3};
+    session->push_control_event(updated);
+    check_loop(10000.0f, 125.0f, 450.0f);
+    updated.charge_limits.power.max = {30, 3};
+    session->push_control_event(updated);
+    check_loop(30000.0f, 125.0f, 450.0f);
+    session->close();
 }

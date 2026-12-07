@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -94,7 +96,7 @@ TEST_F(DcCompatibilityTest, LegacyRejectsBptAndMcsServices) {
 TEST_F(DcCompatibilityTest, VoltageAndCurrentCeilings) {
     ev.dc_ev_maximum_power_limit = 250000.0;
     for (const auto& pair :
-         {std::pair{400.0, 450.0}, std::pair{450.0, 500.0}, std::pair{500.0, 500.0}, std::pair{700.0, 770.0}}) {
+         {std::pair{400.0f, 450.0f}, std::pair{450.0f, 500.0f}, std::pair{500.0f, 500.0f}, std::pair{700.0f, 770.0f}}) {
         ev.dc_ev_maximum_voltage_limit = pair.first;
         const auto result = check(dt::ServiceCategory::MCS);
         ASSERT_EQ(result.status, dt::DcCompatibilityStatus::Accepted);
@@ -134,8 +136,125 @@ TEST_F(DcCompatibilityTest, IncompleteOrUnsupportedInputIsUnavailable) {
     EXPECT_EQ(check(dt::ServiceCategory::AC).status, dt::DcCompatibilityStatus::Unavailable);
     ev.dc_ev_maximum_power_limit.reset();
     EXPECT_EQ(check().status, dt::DcCompatibilityStatus::Unavailable);
-    ev.dc_ev_maximum_power_limit = std::numeric_limits<double>::quiet_NaN();
+    ev.dc_ev_maximum_power_limit = std::numeric_limits<float>::quiet_NaN();
     EXPECT_EQ(check().status, dt::DcCompatibilityStatus::Unavailable);
+}
+
+TEST_F(DcCompatibilityTest, VoltageThresholdUsesTheCorrectSideOf500Volts) {
+    ev.dc_ev_maximum_power_limit = 250000.0;
+    for (const auto& pair : {std::pair{std::nextafter(500.0f, 0.0f), 500.0f}, std::pair{500.0f, 500.0f},
+                             std::pair{std::nextafter(500.0f, 1000.0f), std::nextafter(500.0f, 1000.0f) * 1.1f}}) {
+        SCOPED_TRACE(pair.first);
+        ev.dc_ev_maximum_voltage_limit = pair.first;
+        const auto result = check(dt::ServiceCategory::MCS);
+        ASSERT_EQ(result.status, dt::DcCompatibilityStatus::Accepted);
+        ASSERT_TRUE(result.maximum_limits);
+        EXPECT_DOUBLE_EQ(result.maximum_limits->evse_maximum_voltage_limit, pair.second);
+    }
+}
+
+TEST_F(DcCompatibilityTest, MinimumComparisonsAreStrictForEveryService) {
+    ev.dc_ev_maximum_power_limit = 200000.0;
+    for (const auto service : {dt::ServiceCategory::DC, dt::ServiceCategory::DC_BPT, dt::ServiceCategory::MCS,
+                               dt::ServiceCategory::MCS_BPT}) {
+        for (const auto offset : {-1.0, 0.0, 1.0}) {
+            SCOPED_TRACE(static_cast<int>(service));
+            SCOPED_TRACE(offset);
+            const auto expected =
+                offset < 0.0 ? dt::DcCompatibilityStatus::Accepted : dt::DcCompatibilityStatus::Rejected;
+            minimum = {5.0, 10.0, 100000.0};
+            minimum.evse_minimum_voltage_limit = 400.0 + offset;
+            EXPECT_EQ(check(service).status, expected);
+            minimum = {5.0, 10.0, 100000.0};
+            minimum.evse_minimum_current_limit = 100.0 + offset;
+            EXPECT_EQ(check(service).status, expected);
+            minimum = {5.0, 10.0, 100000.0};
+            minimum.evse_minimum_power_limit = 200000.0 + offset;
+            EXPECT_EQ(check(service).status, expected);
+        }
+    }
+}
+
+TEST_F(DcCompatibilityTest, MissingVoltageOrCurrentIsUnavailableForEveryProtocol) {
+    for (const auto protocol : {dt::SupportedAppProtocol::DIN70121, dt::SupportedAppProtocol::ISO15118D2,
+                                dt::SupportedAppProtocol::ISO15118D20}) {
+        for (const bool missing_voltage : {false, true}) {
+            ev = {100.0, 200000.0, 400.0};
+            if (missing_voltage) {
+                ev.dc_ev_maximum_voltage_limit.reset();
+            } else {
+                ev.dc_ev_maximum_current_limit.reset();
+            }
+            const auto result = check(dt::ServiceCategory::DC, protocol);
+            EXPECT_EQ(result.status, dt::DcCompatibilityStatus::Unavailable);
+            EXPECT_FALSE(result.maximum_limits);
+        }
+    }
+}
+
+TEST_F(DcCompatibilityTest, InvalidNumericValuesInAnyInputAreUnavailable) {
+    ev.dc_ev_maximum_power_limit = 200000.0;
+    const std::array<float*, 9> fields{
+        &*ev.dc_ev_maximum_current_limit,    &*ev.dc_ev_maximum_voltage_limit,    &*ev.dc_ev_maximum_power_limit,
+        &maximum.evse_maximum_current_limit, &maximum.evse_maximum_voltage_limit, &maximum.evse_maximum_power_limit,
+        &minimum.evse_minimum_current_limit, &minimum.evse_minimum_voltage_limit, &minimum.evse_minimum_power_limit};
+    for (const auto protocol : {dt::SupportedAppProtocol::DIN70121, dt::SupportedAppProtocol::ISO15118D2,
+                                dt::SupportedAppProtocol::ISO15118D20}) {
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            SCOPED_TRACE(i);
+            const auto saved = *fields[i];
+            for (const auto invalid : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                                       -std::numeric_limits<float>::infinity(), -1.0f}) {
+                *fields[i] = invalid;
+                const auto result = check(dt::ServiceCategory::DC, protocol);
+                EXPECT_EQ(result.status, dt::DcCompatibilityStatus::Unavailable);
+                EXPECT_FALSE(result.maximum_limits);
+            }
+            *fields[i] = saved;
+        }
+    }
+}
+
+TEST_F(DcCompatibilityTest, EmptyOrInvertedEvseRangesAreUnavailable) {
+    ev.dc_ev_maximum_power_limit = 200000.0;
+    for (const auto offset : {0.0f, 1.0f}) {
+        for (const auto field : {0, 1, 2}) {
+            minimum = {5.0, 10.0, 100000.0};
+            if (field == 0) {
+                minimum.evse_minimum_voltage_limit = maximum.evse_maximum_voltage_limit + offset;
+            } else if (field == 1) {
+                minimum.evse_minimum_current_limit = maximum.evse_maximum_current_limit + offset;
+            } else {
+                minimum.evse_minimum_power_limit = maximum.evse_maximum_power_limit + offset;
+            }
+            const auto result = check();
+            EXPECT_EQ(result.status, dt::DcCompatibilityStatus::Unavailable);
+            EXPECT_FALSE(result.maximum_limits);
+        }
+    }
+}
+
+TEST_F(DcCompatibilityTest, OverflowInLegacyFallbackIsUnavailable) {
+    ev = {std::numeric_limits<float>::max(), 0.0, 400.0};
+    const auto result = check(dt::ServiceCategory::DC, dt::SupportedAppProtocol::ISO15118D2);
+    EXPECT_EQ(result.status, dt::DcCompatibilityStatus::Unavailable);
+    EXPECT_FALSE(result.maximum_limits);
+}
+
+TEST_F(DcCompatibilityTest, LegacyFallbackBoundaryAndEvseCap) {
+    ev.dc_ev_maximum_power_limit = 0.0;
+    minimum.evse_minimum_power_limit = 0.0;
+    for (const auto current : {499.0, 500.0, 501.0}) {
+        ev.dc_ev_maximum_current_limit = current;
+        const auto result = check(dt::ServiceCategory::DC, dt::SupportedAppProtocol::ISO15118D2);
+        ASSERT_EQ(result.status, dt::DcCompatibilityStatus::Accepted);
+        ASSERT_TRUE(result.maximum_limits);
+        EXPECT_DOUBLE_EQ(result.maximum_limits->evse_maximum_power_limit, current <= 500.0 ? 200000.0 : 200400.0);
+    }
+    maximum.evse_maximum_power_limit = 150000.0;
+    EXPECT_DOUBLE_EQ(
+        check(dt::ServiceCategory::DC, dt::SupportedAppProtocol::ISO15118D2).maximum_limits->evse_maximum_power_limit,
+        150000.0);
 }
 
 } // namespace

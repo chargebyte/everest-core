@@ -63,3 +63,25 @@ target_link_libraries(${TEST_TARGET_NAME} PRIVATE
 
 add_test(${TEST_TARGET_NAME} ${TEST_TARGET_NAME})
 ev_register_test_target(${TEST_TARGET_NAME})
+
+set(TEST_TARGET_NAME ${PROJECT_NAME}_dc_compatibility_tests)
+
+add_executable(${TEST_TARGET_NAME}
+    DcCompatibilityCommandTest.cpp
+    ../charger/dc_compatibility.cpp
+    ../../EvseManager/dc_compatibility.cpp
+)
+add_dependencies(${TEST_TARGET_NAME} ${MODULE_NAME})
+target_include_directories(${TEST_TARGET_NAME} PRIVATE
+    ../charger
+    ${GENERATED_INCLUDE_DIR}
+    ${everest-framework_SOURCE_DIR}/tests/include
+)
+target_link_libraries(${TEST_TARGET_NAME} PRIVATE
+    GTest::gtest_main
+    everest::framework
+    everest::log
+    everest::iso15118
+)
+add_test(${TEST_TARGET_NAME} ${TEST_TARGET_NAME})
+ev_register_test_target(${TEST_TARGET_NAME})
