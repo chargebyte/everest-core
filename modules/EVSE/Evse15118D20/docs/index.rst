@@ -24,8 +24,8 @@ do not use this connection.
 
 Before preparing ``DC_ChargeParameterDiscoveryRes``, the stack calls a synchronous
 application callback. The module passes the EV maximum charge limits, selected
-service and the EVSE capability snapshot to EvseManager's
-``check_dc_charge_parameters`` command. The command calculates the offer without
+service, explicit ``ISO15118D20`` protocol and the EVSE capability snapshot to
+EvseManager's ``check_dc_charge_parameters`` command. The command calculates the offer without
 changing session state. The snapshot keeps the calculation consistent with the
 limits used to construct the response, including nominal values and encoding.
 
@@ -36,12 +36,14 @@ An incompatible result produces ``FAILED_WrongChargeParameter``. A missing
 connection, unavailable result or failed command produces ``FAILED`` and stops
 the session. Accepted limits are stored as the session's CPD bounds.
 
-For unidirectional MCS, IEC 61851-23-3:2026 CC.5.6 e) uses the EV's reported
-maximum power directly, including zero. The 200 kW fallback of
-IEC 61851-23:2023 CC.5.6 2) c) remains in the DC, DC_BPT and MCS_BPT policies.
-BPT compatibility calculations and discharge limits are preserved; extending
-their normative coverage is a separate change. IEC 61851-23-3:2026 does not
-specify complete bidirectional-system requirements.
+For every ISO 15118-20 service, the command uses the EV's reported maximum
+charge power directly, including zero. No legacy 200 kW fallback is applied.
+For unidirectional MCS this follows IEC 61851-23-3:2026 CC.5.6 e) 3) and 7).
+The fallback in IEC 61851-23:2023 CC.5.6 2) c) is limited to commands explicitly
+identified as DIN70121 or ISO15118D2. Those protocol paths are not yet connected
+to this command. Discharge limits remain unchanged; this does not establish
+complete BPT compatibility coverage. IEC 61851-23-3:2026 does not specify complete
+bidirectional-system requirements.
 
 TLS and SECC leaf certificates
 ==============================

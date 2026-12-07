@@ -23,8 +23,8 @@ struct evse_managerImplStub : public evse_managerImplBase {
         return types::evse_manager::Evse();
     }
     types::iso15118::DcCompatibilityResult
-    handle_check_dc_charge_parameters(types::iso15118::ServiceCategory&, types::iso15118::DcEvMaximumLimits&,
-                                      types::iso15118::DcEvseMaximumLimits&,
+    handle_check_dc_charge_parameters(types::iso15118::SupportedAppProtocol&, types::iso15118::ServiceCategory&,
+                                      types::iso15118::DcEvMaximumLimits&, types::iso15118::DcEvseMaximumLimits&,
                                       types::iso15118::DcEvseMinimumLimits&) override {
         types::iso15118::DcCompatibilityResult result;
         result.status = types::iso15118::DcCompatibilityStatus::Unavailable;

@@ -33,11 +33,10 @@ public:
 
 protected:
     // command handler functions (virtual)
-    virtual types::iso15118::DcCompatibilityResult
-    handle_check_dc_charge_parameters(types::iso15118::ServiceCategory& service,
-                                      types::iso15118::DcEvMaximumLimits& ev_limits,
-                                      types::iso15118::DcEvseMaximumLimits& maximum_limits,
-                                      types::iso15118::DcEvseMinimumLimits& minimum_limits) override;
+    virtual types::iso15118::DcCompatibilityResult handle_check_dc_charge_parameters(
+        types::iso15118::SupportedAppProtocol& protocol, types::iso15118::ServiceCategory& service,
+        types::iso15118::DcEvMaximumLimits& ev_limits, types::iso15118::DcEvseMaximumLimits& maximum_limits,
+        types::iso15118::DcEvseMinimumLimits& minimum_limits) override;
     virtual types::evse_manager::Evse handle_get_evse() override;
     virtual bool handle_enable_disable(int& connector_id,
                                        types::evse_manager::EnableDisableSource& cmd_source) override;

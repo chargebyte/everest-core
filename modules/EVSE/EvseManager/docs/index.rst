@@ -34,7 +34,13 @@ The ``evse`` implementation provides ``check_dc_charge_parameters``. Connect the
 and MCS sessions. The command evaluates the EV and EVSE limit snapshot without
 changing session state or calling hardware. It returns an acceptance decision
 and adjusted maximum charge limits; EVSE minima and discharge limits are preserved.
-See the Evse15118D20 documentation for the service-specific policy and timeout.
+The caller must supply the negotiated ``protocol`` as well as the selected service.
+Only DIN70121 and ISO15118D2 with service DC use the legacy fallback for absent
+or zero EV maximum power (IEC 61851-23:2023 CC.5.6 2) c)). ISO15118D20 requires
+an explicit power value and uses it directly for every supported DC service.
+Legacy protocols with BPT or MCS services return Unavailable.
+EvseV2G and the DIN/ISO 15118-2 paths of Evse15118D20 do not yet call this command.
+See the Evse15118D20 documentation for the D20 integration and timeout.
 
 Additional features:
 

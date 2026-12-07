@@ -357,7 +357,7 @@ types:
       - Rejected
       - Unavailable
   DcCompatibilityResult:
-    description: Result of the ISO 15118-20 DC compatibility calculation. Discharge limits are not changed.
+    description: Result of the protocol-specific DC compatibility calculation. Discharge limits are not changed.
     type: object
     additionalProperties: false
     required:

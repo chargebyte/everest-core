@@ -10,6 +10,7 @@ void evse_managerImpl::shutdown() {
 }
 
 types::iso15118::DcCompatibilityResult evse_managerImpl::handle_check_dc_charge_parameters(
+    [[maybe_unused]] types::iso15118::SupportedAppProtocol& protocol,
     [[maybe_unused]] types::iso15118::ServiceCategory& service,
     [[maybe_unused]] types::iso15118::DcEvMaximumLimits& ev_limits,
     [[maybe_unused]] types::iso15118::DcEvseMaximumLimits& maximum_limits,

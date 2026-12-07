@@ -7,7 +7,7 @@
 namespace module {
 
 types::iso15118::DcCompatibilityResult
-check_dc_charge_parameters(types::iso15118::ServiceCategory service,
+check_dc_charge_parameters(types::iso15118::SupportedAppProtocol protocol, types::iso15118::ServiceCategory service,
                            const types::iso15118::DcEvMaximumLimits& ev_limits,
                            const types::iso15118::DcEvseMaximumLimits& maximum_limits,
                            const types::iso15118::DcEvseMinimumLimits& minimum_limits);

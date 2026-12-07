@@ -4,16 +4,24 @@ description: >-
 cmds:
   check_dc_charge_parameters:
     description: >-
-      Calculate the ISO 15118-20 DC ChargeParameterDiscovery offer from the EV limits
-      and the EVSE capability snapshot used by the HLC. This command does not change session state.
+      Calculate the DC ChargeParameterDiscovery offer for the negotiated protocol and service
+      from the EV limits and the EVSE capability snapshot used by the HLC.
+      This command does not change session state.
     timeout_ms: 1000
     arguments:
+      protocol:
+        description: Negotiated application protocol of this charge parameter request.
+        type: string
+        $ref: /iso15118#/SupportedAppProtocol
       service:
-        description: Energy service selected for the ISO 15118-20 session.
+        description: Selected energy service. Use DC for DIN SPEC 70121 and ISO 15118-2.
         type: string
         $ref: /iso15118#/ServiceCategory
       ev_limits:
-        description: EV maximum charge current, power and voltage from ChargeParameterDiscovery. All three are required.
+        description: >-
+          EV maximum charge current, power and voltage from ChargeParameterDiscovery.
+          Current and voltage are required. Power is required for ISO 15118-20;
+          absent or zero power uses the legacy fallback only for DIN SPEC 70121 and ISO 15118-2.
         type: object
         $ref: /iso15118#/DcEvMaximumLimits
       maximum_limits:

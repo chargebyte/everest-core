@@ -1232,8 +1232,8 @@ iso15118::session::feedback::Callbacks ISO15118_chargerImpl::create_callbacks() 
         }
         try {
             const auto result = mod->r_evse_manager[0]->call_check_dc_charge_parameters(
-                converted_service, {ev_limits.current, ev_limits.power, ev_limits.voltage}, maximum_limits,
-                minimum_limits);
+                types::iso15118::SupportedAppProtocol::ISO15118D20, converted_service,
+                {ev_limits.current, ev_limits.power, ev_limits.voltage}, maximum_limits, minimum_limits);
             if (result.status == types::iso15118::DcCompatibilityStatus::Unavailable or not result.maximum_limits) {
                 EVLOG_error << "DC compatibility calculation is unavailable";
                 return std::nullopt;
