@@ -3187,6 +3187,9 @@ void EvseManager::process_dc_ev_target_voltage_current(const types::iso15118::Dc
         car_sent_zero_voltage = true;
     }
 
+    // Dynamic EV maximum voltage and cached targets must respect the EVSE voltage limit.
+    clamped_voltage = std::min(clamped_voltage, static_cast<double>(hlc_limits.evse_maximum_voltage_limit));
+
     const auto actual_voltage =
         ev_info_snapshot.present_voltage.has_value() ? ev_info_snapshot.present_voltage.value() : clamped_voltage;
 

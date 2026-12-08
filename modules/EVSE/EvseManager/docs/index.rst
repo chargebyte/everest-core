@@ -244,6 +244,13 @@ minimum.
 Outside current demand, currents below the power supply minimum are raised to
 that minimum.
 
+DC voltage setpoints are capped at the current EVSE HLC maximum voltage before
+being applied to the power supply, including when a cached non-zero target is
+reused. In ISO 15118-20 Dynamic control mode, ``EVMaximumVoltage`` is the EV's
+allowed upper voltage bound (Table 173), not a request to exceed the EVSE's
+capabilities. The EVSE voltage cap also applies to Scheduled control mode targets.
+The final power supply capability check remains active.
+
 Power supply capabilities, external derating and power meter capabilities
 published during current demand are sent to the EV as updated limits and
 applied to the power supply setpoint within the next charger state machine
