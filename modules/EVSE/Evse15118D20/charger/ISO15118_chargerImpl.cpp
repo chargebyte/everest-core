@@ -2004,16 +2004,17 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
         EVLOG_warning << "Fake-DC was requested, but neither ISO 15118-2 nor DIN SPEC 70121 is usable; "
                          "refusing to fall back to ISO 15118-20";
     }
+    const bool fake_dc_activated = fake_dc_requested and not setup_config.fake_dc_enabled;
+    const bool fake_dc_deactivated = not fake_dc_requested and setup_config.fake_dc_enabled;
     setup_config.fake_dc_enabled = fake_dc_requested;
 
     // ready() builds the offer only after the TLS chain lookup, while EvseManager may deliver its first energy-mode
-    // update concurrently. Filter the setup snapshot as well, so an early session cannot negotiate ISO 15118-20 before
-    // the offer exists.
+    // update concurrently. Keep the Fake-DC flag in the setup snapshot for the SAP engine.
     if (configured_protocol_offer.empty()) {
         if (fake_dc_requested) {
             setup_config.supported_protocols = std::move(policy.protocols);
             if (controller) {
-                controller->update_fake_dc_config(fake_dc_requested, setup_config.supported_protocols);
+                controller->update_session_protocol_config({setup_config.supported_protocols, fake_dc_requested});
             }
         }
         return;
@@ -2022,9 +2023,18 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
     auto offered = std::move(policy.protocols);
 
     if (offered == setup_config.supported_protocols) {
-        // Nothing changed; stay quiet (the energy transfer modes are updated during every session setup).
+        if (fake_dc_activated and policy.din_removed_for_tls) {
+            EVLOG_warning << "Removed DIN SPEC 70121 from the list of supported protocols because TLS is enforced";
+        }
+        if (fake_dc_deactivated and policy.din_removed) {
+            EVLOG_warning << "Removed DIN SPEC 70121 from the list of supported protocols as AC is enabled";
+        }
+        if (fake_dc_activated and not policy.fake_dc_protocol_available) {
+            EVLOG_error << "No usable DIN SPEC 70121 or ISO 15118-2 protocol remains while Fake-DC is requested; "
+                           "the ISO 15118-20 fallback is disabled";
+        }
         if (controller) {
-            controller->update_fake_dc_config(fake_dc_requested, offered);
+            controller->update_session_protocol_config({offered, fake_dc_requested});
         }
         return;
     }
@@ -2039,14 +2049,14 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
         EVLOG_error << "No protocol left to offer: DIN SPEC 70121 is the only configured protocol but the "
                        "charger offers AC energy transfer. Every SupportedAppProtocol handshake will fail";
     }
-    if (fake_dc_requested and not policy.fake_dc_protocol_available and offered.empty()) {
+    if (fake_dc_requested and not policy.fake_dc_protocol_available) {
         EVLOG_error << "No usable DIN SPEC 70121 or ISO 15118-2 protocol remains while Fake-DC is requested; "
                        "the ISO 15118-20 fallback is disabled";
     }
 
     setup_config.supported_protocols = offered;
     if (controller) {
-        controller->update_fake_dc_config(fake_dc_requested, offered);
+        controller->update_session_protocol_config({offered, fake_dc_requested});
     }
 }
 

@@ -31,6 +31,11 @@ struct VasService {
     bool free_service{true};
 };
 
+struct SessionProtocolConfig {
+    std::vector<ProtocolId> supported_protocols{ProtocolId::ISO15118_20};
+    bool fake_dc_enabled{false};
+};
+
 struct EvseSetupConfig {
     std::string evse_id;
     // DIN SPEC 70121 EVSEID as hexBinary (DIN SPEC 91286 digits, '*' as 0xA); empty packs evse_id instead.

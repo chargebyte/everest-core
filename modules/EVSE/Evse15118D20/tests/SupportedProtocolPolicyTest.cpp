@@ -24,7 +24,7 @@ SupportedProtocolPolicyOptions ac_options() {
     return options;
 }
 
-TEST(SupportedProtocolPolicyTest, fake_dc_keeps_legacy_protocols_and_removes_iso20_on_ac) {
+TEST(SupportedProtocolPolicyTest, fake_dc_preserves_iso20_for_the_sap_engine_to_filter) {
     auto options = fake_dc_ac_options();
     options.supports_iso15118_2 = true;
     options.supports_din70121 = true;
@@ -33,14 +33,15 @@ TEST(SupportedProtocolPolicyTest, fake_dc_keeps_legacy_protocols_and_removes_iso
 
     EXPECT_TRUE(result.fake_dc_protocol_available);
     EXPECT_FALSE(result.din_removed);
-    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::DIN70121, ProtocolId::ISO15118_2}));
+    EXPECT_EQ(result.protocols,
+              (std::vector<ProtocolId>{ProtocolId::DIN70121, ProtocolId::ISO15118_2, ProtocolId::ISO15118_20}));
 }
 
-TEST(SupportedProtocolPolicyTest, fake_dc_does_not_fall_back_to_iso20_without_legacy_protocol) {
+TEST(SupportedProtocolPolicyTest, fake_dc_preserves_iso20_without_legacy_protocol) {
     const auto result = compute_supported_protocols({ProtocolId::ISO15118_20}, {}, fake_dc_ac_options());
 
     EXPECT_FALSE(result.fake_dc_protocol_available);
-    EXPECT_TRUE(result.protocols.empty());
+    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_20}));
 }
 
 TEST(SupportedProtocolPolicyTest, fake_dc_keeps_iso2_as_the_only_legacy_protocol) {
@@ -49,7 +50,7 @@ TEST(SupportedProtocolPolicyTest, fake_dc_keeps_iso2_as_the_only_legacy_protocol
     const auto result = compute_supported_protocols({ProtocolId::ISO15118_2, ProtocolId::ISO15118_20}, {}, options);
 
     EXPECT_TRUE(result.fake_dc_protocol_available);
-    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_2}));
+    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_2, ProtocolId::ISO15118_20}));
 }
 
 TEST(SupportedProtocolPolicyTest, enforce_tls_makes_din_unusable_for_fake_dc) {
@@ -61,7 +62,7 @@ TEST(SupportedProtocolPolicyTest, enforce_tls_makes_din_unusable_for_fake_dc) {
     EXPECT_FALSE(result.fake_dc_protocol_available);
     EXPECT_FALSE(result.din_removed);
     EXPECT_TRUE(result.din_removed_for_tls);
-    EXPECT_TRUE(result.protocols.empty());
+    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_20}));
 }
 
 TEST(SupportedProtocolPolicyTest, ac_without_fake_dc_removes_din_but_keeps_other_protocols) {
@@ -76,14 +77,14 @@ TEST(SupportedProtocolPolicyTest, ac_without_fake_dc_removes_din_but_keeps_other
     EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_2, ProtocolId::ISO15118_20}));
 }
 
-TEST(SupportedProtocolPolicyTest, pre_ready_fake_dc_filters_initial_iso20_offer) {
+TEST(SupportedProtocolPolicyTest, pre_ready_fake_dc_preserves_initial_iso20_offer) {
     SupportedProtocolPolicyOptions options;
     options.fake_dc_requested = true;
     options.supports_iso15118_2 = true;
     const auto result = compute_supported_protocols({}, {ProtocolId::ISO15118_20}, options);
 
     EXPECT_TRUE(result.fake_dc_protocol_available);
-    EXPECT_TRUE(result.protocols.empty());
+    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_20}));
 }
 
 TEST(SupportedProtocolPolicyTest, enforce_tls_removes_din_even_when_iso2_is_available) {
@@ -97,7 +98,7 @@ TEST(SupportedProtocolPolicyTest, enforce_tls_removes_din_even_when_iso2_is_avai
     EXPECT_TRUE(result.fake_dc_protocol_available);
     EXPECT_FALSE(result.din_removed);
     EXPECT_TRUE(result.din_removed_for_tls);
-    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_2}));
+    EXPECT_EQ(result.protocols, (std::vector<ProtocolId>{ProtocolId::ISO15118_2, ProtocolId::ISO15118_20}));
 }
 
 TEST(SupportedProtocolPolicyTest, enforce_tls_does_not_remove_din_without_fake_dc) {

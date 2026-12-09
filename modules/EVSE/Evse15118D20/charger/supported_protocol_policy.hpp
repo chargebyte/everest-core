@@ -46,8 +46,7 @@ compute_supported_protocols(const std::vector<iso15118::ProtocolId>& configured_
     bool din_removed{false};
     bool din_removed_for_tls{false};
 
-    // Fake-DC is handled by the DIN and ISO 15118-2 state machines, not ISO 15118-20. DIN is not usable
-    // for Fake-DC when TLS is enforced, even if ISO 15118-2 is also available.
+    // DIN is not usable for Fake-DC when TLS is enforced, even if ISO 15118-2 is also available.
     if (options.fake_dc_requested and options.enforce_tls) {
         din_removed_for_tls =
             std::find(offered.begin(), offered.end(), iso15118::ProtocolId::DIN70121) != offered.end();
@@ -58,10 +57,6 @@ compute_supported_protocols(const std::vector<iso15118::ProtocolId>& configured_
             offered.erase(din);
             din_removed = true;
         }
-    }
-
-    if (options.fake_dc_requested) {
-        offered.erase(std::remove(offered.begin(), offered.end(), iso15118::ProtocolId::ISO15118_20), offered.end());
     }
 
     return {std::move(offered), fake_dc_protocol_available, din_removed, din_removed_for_tls};

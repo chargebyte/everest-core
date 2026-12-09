@@ -610,6 +610,25 @@ SCENARIO("session_start functionality") {
     }
 }
 
+SCENARIO("session protocol configuration is applied together before SAP negotiation") {
+    iso15118::session::feedback::Callbacks callbacks;
+    callbacks.signal = [](auto) {};
+
+    auto controller = make_controller(false, callbacks);
+    controller.update_session_protocol_config({{iso15118::ProtocolId::ISO15118_20}, true});
+
+    auto fds = make_nonblocking_socketpair();
+    const auto result = run_start_session_round_trip(controller, fds, iso15118::v2gtp::PayloadType::SAP, sap_req,
+                                                     sizeof(sap_req), false);
+
+    REQUIRE_FALSE(result.timed_out);
+    const auto sap_res = require_response<iso15118::message_20::SupportedAppProtocolResponse>(
+        result.response, iso15118::v2gtp::PayloadType::SAP);
+    REQUIRE(sap_res.response_code ==
+            iso15118::message_20::SupportedAppProtocolResponse::ResponseCode::Failed_NoNegotiation);
+    REQUIRE(result.ok == iso15118::StartSessionResult::SessionComplete);
+}
+
 SCENARIO("session_start functionality - skip sap") {
     iso15118::session::feedback::Callbacks callbacks;
     callbacks.signal = [](auto) {};
