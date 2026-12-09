@@ -241,14 +241,14 @@ RPCDataTypes::ErrorResObj Evse::reinit_charging_session(int32_t evse_index,
                 } else {
                     if (value.is_number_unsigned()) {
                         const auto duration = value.get<uint64_t>();
-                        if (duration > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+                        if (duration < 100 or duration > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
                             res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
                             return res;
                         }
                         configuration.duration = static_cast<int32_t>(duration);
                     } else if (value.is_number_integer()) {
                         const auto duration = value.get<int64_t>();
-                        if (duration < 0 or duration > std::numeric_limits<int32_t>::max()) {
+                        if (duration < 100 or duration > std::numeric_limits<int32_t>::max()) {
                             res.error = RPCDataTypes::ResponseErrorEnum::ErrorInvalidParameter;
                             return res;
                         }

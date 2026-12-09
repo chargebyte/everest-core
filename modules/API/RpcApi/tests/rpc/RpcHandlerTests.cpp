@@ -942,6 +942,17 @@ TEST_F(RpcHandlerTest, EvseReinitChargingSessionReq) {
     EXPECT_EQ(*RequestHandlerDummy::last_reinit_configuration.state_transition,
               types::evse_manager::ReinitStateEnum::CPStateE);
     EXPECT_EQ(RequestHandlerDummy::last_reinit_configuration.duration, 4000);
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.ReinitChargingSession",
+                                                      {{"evse_index", 1}, {"reinit_configuration", {{"duration", 99}}}},
+                                                      10),
+                              create_json_rpc_response(invalid_parameter, 10));
+    send_req_and_validate_res(
+        client,
+        create_json_rpc_request("EVSE.ReinitChargingSession",
+                                {{"evse_index", 1}, {"reinit_configuration", {{"duration", 100}}}}, 11),
+        create_json_rpc_response(result, 11));
+    EXPECT_EQ(RequestHandlerDummy::last_reinit_configuration.duration, 100);
     RequestHandlerDummy::last_reinit_configuration = {types::evse_manager::ReinitStateEnum::CPStateF, 123};
 
     send_req_and_validate_res(client, reinit_with_invalid_transition, create_json_rpc_response(invalid_parameter, 3));

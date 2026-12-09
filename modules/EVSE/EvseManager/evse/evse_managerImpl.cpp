@@ -502,9 +502,12 @@ bool evse_managerImpl::handle_stop_transaction(types::evse_manager::StopTransact
 };
 
 bool evse_managerImpl::handle_reinit_charging_session(types::evse_manager::ReinitConfiguration& reinit_configuration) {
+    if (reinit_configuration.duration.has_value() and *reinit_configuration.duration < 100) {
+        EVLOG_warning << "Rejecting charging-session reinitialization: duration must be at least 100 ms";
+        return false;
+    }
     return mod->charger->start_reinit(reinit_configuration);
 }
-
 bool evse_managerImpl::handle_external_ready_to_start_charging() {
     if (mod->config.external_ready_to_start_charging) {
         EVLOG_info << "Received external ready to start charging command.";

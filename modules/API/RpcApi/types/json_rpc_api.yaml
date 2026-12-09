@@ -773,7 +773,7 @@ types:
       duration:
         description: Duration of the state transition in milliseconds.
         type: integer
-        minimum: 0
+        minimum: 100
   ErrorResObj:
     description: Response which only contains an error type
     type: object

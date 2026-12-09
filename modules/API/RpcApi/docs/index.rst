@@ -463,7 +463,7 @@ EvseManager can safely stop and restart the session.
 
 ``reinit_configuration`` is optional; omitting it or passing ``null`` uses the EvseManager defaults.
 Its optional ``state_transition`` accepts ``CPStateE`` (when the BSP supports it), ``CPStateF`` or
-``CPStateX1``. Its optional non-negative integer ``duration`` is in milliseconds; zero is valid.
+``CPStateX1``. Its optional integer ``duration`` is in milliseconds and must be at least 100.
 Omitted properties use the EvseManager defaults ``reinit_method`` and ``reinit_duration_ms``. Unknown
 properties and invalid values return ``ErrorInvalidParameter``.
 

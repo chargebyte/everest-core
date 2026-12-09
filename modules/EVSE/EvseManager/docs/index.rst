@@ -271,7 +271,7 @@ charging. Resumption uses the regular authorization, energy-availability, error,
 The optional ``ReinitConfiguration`` properties override the module defaults:
 
 * ``state_transition``: ``CPStateE`` (requires BSP support), ``CPStateF``, or ``CPStateX1``.
-* ``duration``: transition duration in milliseconds; zero is allowed.
+* ``duration``: transition duration in milliseconds; minimum 100 ms.
 
 The defaults are configured with ``reinit_method`` and ``reinit_duration_ms``. A connected EV can also
 be reinitialized from ``Finished`` when no transaction is active. The command is rejected if the EVSE is
