@@ -84,6 +84,7 @@ supports it and optionally ISO 15118-2 according to ``allow_isod2``; ISO 15118-2
 MAC filters accept six or twelve hexadecimal digits after removing colon and hyphen separators; matching is
 case insensitive.
 Configuration is applied before the next HLC negotiation and is not persisted across a restart.
+For phase switching, a configured duration in milliseconds is rounded up to whole seconds.
 At unplug, MAC rules keep HLC enabled during initial SLAC matching even if the default protocols are disabled. A
 matching MAC rule with all protocol flags disabled keeps HLC active through SupportedAppProtocol (SAP), where
 negotiation is rejected. After HLC reports teardown, the configured reinitialization leads to Basic AC. If no MAC

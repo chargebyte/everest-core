@@ -134,8 +134,9 @@ cmds:
         $ref: /evse_manager#/PlugAndChargeConfiguration
   set_ac_charging_session_configuration:
     description: >-
-      Sets the AC session protocol and Fake DC policy. A MAC filter scopes the configuration to matching EV MAC
-      addresses or prefixes. An omitted or empty filter updates the default configuration.
+      Sets the AC session configuration, including protocol selection, Fake DC, reinitialization, and the control-pilot
+      transition for phase switching. A MAC filter scopes the configuration to matching EV MAC addresses or prefixes.
+      An omitted or empty filter updates the default configuration.
     arguments:
       ac_charging_session_configuration:
         description: AC charging session configuration to apply

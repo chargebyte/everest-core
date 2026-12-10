@@ -191,12 +191,13 @@ types:
       - reinit_configuration
     properties:
       reinit_configuration:
-        description: Reinitialization transition used after a phase switch.
+        description: Control-pilot state and duration used during a phase-switch break.
         type: object
         $ref: /evse_manager#/ReinitConfiguration
   ACChargingSessionConfiguration:
     description: >-
-      Runtime AC session policy for supported protocols, Fake DC SoC retrieval, and optional MAC filters.
+      Runtime AC session configuration for supported protocols, Fake DC SoC retrieval, reinitialization, phase-switch
+      control-pilot transitions, and optional MAC filters.
     type: object
     additionalProperties: false
     required:
@@ -218,7 +219,7 @@ types:
         type: object
         $ref: /evse_manager#/ReinitConfiguration
       phase_switch_configuration:
-        description: Reinitialization settings used after a phase switch
+        description: Control-pilot transition settings used during a phase switch
         type: object
         $ref: /evse_manager#/PhaseSwitchConfiguration
       mac_filter:
