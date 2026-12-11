@@ -22,6 +22,10 @@ For ISO 15118-20 DC, DC_BPT, MCS and MCS_BPT, connect the optional
 whose ``hlc`` requirement points to this charger. AC and ISO 15118-2/DIN sessions
 do not use this connection.
 
+If ISO 15118-20 and any of these DC services are offered without this connection,
+the module logs a warning at startup. Startup still succeeds; a DC session fails
+at ChargeParameterDiscovery as described below.
+
 Before preparing ``DC_ChargeParameterDiscoveryRes``, the stack calls a synchronous
 application callback. The module passes the EV maximum charge limits, selected
 service, explicit ``ISO15118D20`` protocol and the EVSE capability snapshot to

@@ -98,6 +98,41 @@ offering it, also review ``supported_dynamic_mode``, ``supported_scheduled_mode`
 and the TLS section of the :ref:`Evse15118D20 documentation
 <everest_modules_handwritten_Evse15118D20>`.
 
+DC charge parameter compatibility connection
+--------------------------------------------
+
+For ISO 15118-20 DC, DC_BPT, MCS and MCS_BPT, add an ``evse_manager``
+connection on Evse15118D20 to the ``evse`` implementation of the EvseManager
+whose ``hlc`` requirement points to this charger. This additional connection
+is used to call ``check_dc_charge_parameters`` during ChargeParameterDiscovery;
+the existing EvseManager-to-charger ``hlc`` connection does not replace it.
+AC, DIN SPEC 70121 and ISO 15118-2 sessions do not use this connection.
+
+.. code-block:: yaml
+
+   active_modules:
+     iso15118_charger:
+       module: Evse15118D20
+       connections:
+         evse_manager:
+           - module_id: evse_manager
+             implementation_id: evse
+
+Merge this connection into the charger's existing ``connections`` block,
+keeping its ``security`` and any other connections. Use the module id of the
+EvseManager for the same EVSE, especially in configurations with multiple EVSEs.
+
+The requirement is optional in the manifest (``min_connections: 0``), so
+configuration validation and startup succeed without it. The module logs a
+warning at startup if ISO 15118-20 DC services are offered without the connection.
+An ISO 15118-20 DC session then fails at ChargeParameterDiscovery: the module logs
+``DC ChargeParameterDiscovery requires an evse_manager connection``, responds
+with ``FAILED`` and stops the session. A successful startup or
+``manager --check`` alone therefore does not verify this wiring. See
+"DC charge parameter compatibility" in the :ref:`Evse15118D20 documentation
+<everest_modules_handwritten_Evse15118D20>` for the calculation and other failure
+cases.
+
 TCP and TLS port
 ----------------
 
@@ -261,6 +296,9 @@ Coming from EvseV2G
    EvseManager as described above.
 5. Update firewall rules from the EvseV2G ports (61341 and 64109 by default)
    to the Evse15118D20 ``tcp_port`` (50000 by default).
+6. If offering ISO 15118-20 DC services, add the ``evse_manager`` connection
+   described above. The example below keeps ISO 15118-20 disabled and does
+   not need this connection.
 
 Before:
 
@@ -345,6 +383,8 @@ multiplexer and the EvseV2G instance are removed:
 6. Update firewall rules from the IsoMux ports 61342 and 64110 to the
    Evse15118D20 ``tcp_port`` (50000 by default). The loopback ports of the
    former EvseV2G instance (``proxy_port_iso2``) need no rule.
+7. For ISO 15118-20 DC services, add the ``evse_manager`` connection described
+   above, including when retaining an existing Evse15118D20 instance.
 
 Before:
 
@@ -413,6 +453,9 @@ After:
          supported_ISO15118_20: true
          tls_negotiation_strategy: ACCEPT_CLIENT_OFFER
        connections:
+         evse_manager:
+           - module_id: evse_manager
+             implementation_id: evse
          security:
            - module_id: evse_security
              implementation_id: main
@@ -444,6 +487,9 @@ Verify the migration
   logs an error when no protocol is left to offer.
 * ``ss -ltnp`` on the station shows the module listening on its ``tcp_port``
   (50000 by default) and nothing on the former EvseV2G or IsoMux ports.
+* For ISO 15118-20 DC services, verify that ChargeParameterDiscovery completes
+  successfully. Check the startup log for a warning about a missing
+  ``evse_manager`` connection; configuration validation does not require it.
 * Run a session per protocol generation that the station offers and check
   ``selected_protocol`` on the ``evse_manager`` interface (also available on
   the ``evse_manager_consumer_API``). With ``session_logging`` enabled in

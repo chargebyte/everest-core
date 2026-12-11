@@ -27,7 +27,7 @@ The following charge modes are supported:
 * DC charging: ISO15118-2 and DIN SPEC 70121
 
 ISO 15118-20 DC compatibility
-============================
+=============================
 
 The ``evse`` implementation provides ``check_dc_charge_parameters``. Connect the
 ``evse_manager`` requirement of the associated Evse15118D20 module to it for DC

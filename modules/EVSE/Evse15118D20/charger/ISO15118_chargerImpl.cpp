@@ -742,6 +742,15 @@ void ISO15118_chargerImpl::ready() {
         // callback, so holding GEL across it cannot invert against der_apply_mutex.
         std::scoped_lock lock(GEL);
 
+        if (offer_iso15118_20 and mod->r_evse_manager.empty() and
+            std::any_of(setup_config.supported_energy_services.begin(), setup_config.supported_energy_services.end(),
+                        [](dt::ServiceCategory service) {
+                            return service == dt::ServiceCategory::DC or service == dt::ServiceCategory::DC_BPT or
+                                   service == dt::ServiceCategory::MCS or service == dt::ServiceCategory::MCS_BPT;
+                        })) {
+            EVLOG_warning << "ISO 15118-20 DC: missing evse_manager connection; ChargeParameterDiscovery will fail";
+        }
+
         // Boot-time seed. DER services that only become available after OCPP boots are picked up by the
         // same helper from the update_* handlers.
         update_der_limits_locked();
