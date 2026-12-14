@@ -362,6 +362,7 @@ SCENARIO("DIN SPEC 70121 SECC EV facts reported to the module") {
 
             THEN("They are forwarded to the module, requested mode included") {
                 REQUIRE(secc.ev_charge_parameters.has_value());
+                REQUIRE_FALSE(secc.ev_charge_parameters->fake_dc);
                 REQUIRE(secc.ev_charge_parameters->requested_energy_transfer ==
                         shared_datatypes::EnergyTransferMode::DC_extended);
                 REQUIRE(secc.ev_charge_parameters->dc.has_value());

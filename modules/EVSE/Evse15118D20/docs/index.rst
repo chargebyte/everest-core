@@ -20,7 +20,12 @@ Fake-DC
 When Fake-DC is enabled for a session, the module uses DIN SPEC 70121 or
 ISO 15118-2 to report the vehicle's EV status and SoC, then requests
 an immediate charging stop during ChargeParameterDiscovery. It does not enter
-cable check or energize the DC output. ISO 15118-20 is removed from the
+cable check or energize the DC output. Valid EV charge parameters, such as
+battery capacity, energy request and full/bulk SoC, are published when present,
+along with the requested energy-transfer mode and optional departure time.
+They are not sent as OCPP charging needs for the subsequent basic AC session.
+The EV's ``dc_ev_maximum_limits`` are not published during Fake-DC.
+ISO 15118-20 is removed from the
 SupportedAppProtocol offer while Fake-DC is active because that protocol does
 not implement this early-stop behavior. If neither DIN nor ISO 15118-2 is
 usable for the session, ISO 15118-20 and custom namespaces are not offered as
@@ -32,8 +37,8 @@ stop request; a repeated, valid ChargeParameterDiscovery ends the session with
 ``FAILED``. Both protocols accept SessionStopReq during the pending stop.
 Invalid follow-up requests retain their validation response code and carry
 ``StopCharging``. ``SessionStop(Pause)`` is treated as termination during this
-pending stop. In ISO 15118-2, Fake-DC accepts only ``DC_core`` and
-``DC_extended``; all other energy-transfer modes, including AC, are rejected.
+pending stop. Fake-DC requires an offered DC energy-transfer mode; requests
+for other modes are rejected.
 A configured custom protocol namespace is not negotiated while Fake-DC is
 active. Changes to the Fake-DC setting apply to the next session.
 

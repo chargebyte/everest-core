@@ -97,6 +97,7 @@ struct AcEvChargeParameters {
 // ISO 15118-20 reports the equivalent through notify_ev_charging_needs, whose datatypes have no
 // pre-20 counterpart.
 struct EvChargeParameters {
+    bool fake_dc{false};
     shared_datatypes::EnergyTransferMode requested_energy_transfer{shared_datatypes::EnergyTransferMode::DC_extended};
     std::optional<DcEvChargeParameters> dc;
     std::optional<AcEvChargeParameters> ac;

@@ -124,10 +124,11 @@ private:
 
     // The protocol offer as configured (module config, narrowed by update_supported_app_protocols), before
     // the AC filter, plus whether an AC energy transfer mode is configured. apply_supported_protocols()
-    // combines both into setup_config.supported_protocols. All three need GEL held.
+    // combines both into setup_config.supported_protocols. The policy fields require GEL held.
     std::vector<iso15118::ProtocolId> configured_protocol_offer;
     bool ac_energy_transfer_mode{false};
     bool fake_dc_requested{false};
+    bool fake_dc_protocol_unavailable{false};
     void apply_supported_protocols();
 
     std::optional<float> evse_max_reactive_power;

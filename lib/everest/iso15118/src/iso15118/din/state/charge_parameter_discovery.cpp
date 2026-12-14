@@ -184,6 +184,11 @@ Result ChargeParameterDiscovery::on_request(const message_din::Variant& received
 
         if (fake_dc_request and m_ctx.fake_dc_shutdown_pending) {
             m_ctx.report_ev_status(req->dc_ev_charge_parameter->dc_ev_status);
+            session::feedback::EvChargeParameters parameters{};
+            parameters.fake_dc = true;
+            parameters.requested_energy_transfer = req->ev_requested_energy_transfer_type;
+            parameters.dc = to_dc_ev_charge_parameters(*req->dc_ev_charge_parameter);
+            m_ctx.feedback.ev_charge_parameters(parameters);
             return {};
         }
 

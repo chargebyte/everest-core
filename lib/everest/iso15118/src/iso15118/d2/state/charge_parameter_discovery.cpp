@@ -59,11 +59,11 @@ bool is_dc_protocol_mode(dt::EnergyTransferMode mode) {
 
 namespace m20dt = message_20::datatypes;
 
-// Provisions the power supply for the actual EV limits instead of the SECC defaults, and carries the
-// per-session EV facts the module surfaces as ev_info and as the OCPP ChargingNeeds notification.
+// Forward EV parameters and, for real charging sessions, provision the power supply with the EV limits.
 void forward_ev_limits(const message_2::ChargeParameterDiscoveryRequest& req, bool is_dc,
-                       const session::Feedback& feedback) {
+                       const session::Feedback& feedback, bool fake_dc = false) {
     session::feedback::EvChargeParameters parameters{};
+    parameters.fake_dc = fake_dc;
     parameters.requested_energy_transfer = req.requested_energy_transfer_mode;
 
     if (is_dc) {
@@ -79,7 +79,9 @@ void forward_ev_limits(const message_2::ChargeParameterDiscoveryRequest& req, bo
         if (p.ev_maximum_power_limit.has_value()) {
             limits.power = static_cast<float>(dt::from_physical_value(p.ev_maximum_power_limit.value()));
         }
-        feedback.dc_max_limits(limits);
+        if (not fake_dc) {
+            feedback.dc_max_limits(limits);
+        }
 
         auto& dc = parameters.dc.emplace();
         dc.max_current = limits.current;
@@ -364,6 +366,7 @@ Result process_charge_parameter_discovery(Context& m_ctx, const message_2::Charg
 
     if (fake_dc_request and m_ctx.fake_dc_shutdown_pending) {
         m_ctx.report_ev_status(req.dc_ev_charge_parameter->dc_ev_status);
+        forward_ev_limits(req, true, m_ctx.feedback, true);
         return {};
     }
 

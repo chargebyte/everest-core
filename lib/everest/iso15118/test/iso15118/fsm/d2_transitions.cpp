@@ -957,6 +957,7 @@ SCENARIO("ISO 15118-2 SECC EV facts reported to the module") {
 
             THEN("They are forwarded to the module, requested mode and departure time included") {
                 REQUIRE(secc.ev_charge_parameters.has_value());
+                REQUIRE_FALSE(secc.ev_charge_parameters->fake_dc);
                 REQUIRE(secc.ev_charge_parameters->requested_energy_transfer ==
                         shared_datatypes::EnergyTransferMode::DC_extended);
                 REQUIRE(secc.ev_charge_parameters->departure_time.value() == 7200);
@@ -1011,6 +1012,7 @@ SCENARIO("ISO 15118-2 SECC EV facts reported to the module") {
                 REQUIRE(secc.ev_charge_parameters->requested_energy_transfer ==
                         shared_datatypes::EnergyTransferMode::AC_three_phase_core);
                 REQUIRE(secc.ev_charge_parameters->ac.has_value());
+                REQUIRE_FALSE(secc.ev_charge_parameters->fake_dc);
                 const auto& ac = secc.ev_charge_parameters->ac.value();
                 REQUIRE(ac.e_amount == 20000.0f);
                 REQUIRE(ac.max_voltage == 230.0f);

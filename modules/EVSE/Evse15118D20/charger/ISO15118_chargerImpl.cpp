@@ -1101,8 +1101,8 @@ iso15118::session::feedback::Callbacks ISO15118_chargerImpl::create_callbacks() 
     };
 
     // DIN SPEC 70121 / ISO 15118-2 only: what the EV asked for in ChargeParameterDiscoveryReq. Fans out
-    // to the per-session ev_info vars EvseManager consumes and to the OCPP ChargingNeeds notification on
-    // the extensions interface. ISO 15118-20 reports the equivalent via notify_ev_charging_needs.
+    // to the per-session ev_info vars and, outside Fake DC, to OCPP ChargingNeeds on the extensions interface.
+    // ISO 15118-20 reports the equivalent via notify_ev_charging_needs.
     callbacks.ev_charge_parameters = [this](const feedback::EvChargeParameters& parameters) {
         const auto transfer_mode = convert_energy_transfer_mode(parameters.requested_energy_transfer);
         publish_requested_energy_transfer_mode(transfer_mode);
@@ -1144,7 +1144,9 @@ iso15118::session::feedback::Callbacks ISO15118_chargerImpl::create_callbacks() 
             charging_needs.ac_charging_parameters = convert_ac_charging_parameters(ac);
         }
 
-        this->mod->p_extensions->publish_charging_needs(charging_needs);
+        if (not parameters.fake_dc) {
+            this->mod->p_extensions->publish_charging_needs(charging_needs);
+        }
     };
 
     // DIN SPEC 70121 / ISO 15118-2 only: the EV's charge progress. The remaining times are absent when
@@ -2000,10 +2002,12 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
                                                  mod->config.supported_ISO15118_2, mod->config.supported_DIN70121,
                                                  mod->config.tls_negotiation_strategy == "ENFORCE_TLS"};
     auto policy = compute_supported_protocols(configured_protocol_offer, setup_config.supported_protocols, options);
-    if (fake_dc_requested and not policy.fake_dc_protocol_available) {
-        EVLOG_warning << "Fake-DC was requested, but neither ISO 15118-2 nor DIN SPEC 70121 is usable; "
-                         "refusing to fall back to ISO 15118-20";
+    const bool protocol_unavailable = fake_dc_requested and not policy.fake_dc_protocol_available;
+    if (protocol_unavailable and not fake_dc_protocol_unavailable) {
+        EVLOG_error << "Fake-DC was requested, but neither ISO 15118-2 nor DIN SPEC 70121 is usable; "
+                       "refusing to fall back to ISO 15118-20";
     }
+    fake_dc_protocol_unavailable = protocol_unavailable;
     const bool fake_dc_activated = fake_dc_requested and not setup_config.fake_dc_enabled;
     const bool fake_dc_deactivated = not fake_dc_requested and setup_config.fake_dc_enabled;
     setup_config.fake_dc_enabled = fake_dc_requested;
@@ -2029,10 +2033,6 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
         if (fake_dc_deactivated and policy.din_removed) {
             EVLOG_warning << "Removed DIN SPEC 70121 from the list of supported protocols as AC is enabled";
         }
-        if (fake_dc_activated and not policy.fake_dc_protocol_available) {
-            EVLOG_error << "No usable DIN SPEC 70121 or ISO 15118-2 protocol remains while Fake-DC is requested; "
-                           "the ISO 15118-20 fallback is disabled";
-        }
         if (controller) {
             controller->update_session_protocol_config({offered, fake_dc_requested});
         }
@@ -2049,11 +2049,6 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
         EVLOG_error << "No protocol left to offer: DIN SPEC 70121 is the only configured protocol but the "
                        "charger offers AC energy transfer. Every SupportedAppProtocol handshake will fail";
     }
-    if (fake_dc_requested and not policy.fake_dc_protocol_available) {
-        EVLOG_error << "No usable DIN SPEC 70121 or ISO 15118-2 protocol remains while Fake-DC is requested; "
-                       "the ISO 15118-20 fallback is disabled";
-    }
-
     setup_config.supported_protocols = offered;
     if (controller) {
         controller->update_session_protocol_config({offered, fake_dc_requested});

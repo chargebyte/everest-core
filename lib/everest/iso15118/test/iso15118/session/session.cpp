@@ -201,7 +201,9 @@ template <typename Messages> struct Pre20Session : SessionFixture {
     const bool same_type_only;
     const bool fake_dc;
     int dc_max_limit_callbacks{0};
+    int ac_limit_callbacks{0};
     int ev_charge_parameter_callbacks{0};
+    std::optional<iso15118::session::feedback::EvChargeParameters> charge_parameters;
     int dc_ev_status_callbacks{0};
     std::optional<int8_t> reported_soc;
 
@@ -218,7 +220,11 @@ template <typename Messages> struct Pre20Session : SessionFixture {
         };
         callbacks.session_stop_res_sent = [this](auto action) { stop_actions.push_back(action); };
         callbacks.dc_max_limits = [this](const auto&) { ++dc_max_limit_callbacks; };
-        callbacks.ev_charge_parameters = [this](const auto&) { ++ev_charge_parameter_callbacks; };
+        callbacks.ac_limits = [this](const auto&) { ++ac_limit_callbacks; };
+        callbacks.ev_charge_parameters = [this](const auto& parameters) {
+            ++ev_charge_parameter_callbacks;
+            charge_parameters = parameters;
+        };
         callbacks.dc_ev_status = [this](const auto& status) {
             ++dc_ev_status_callbacks;
             reported_soc = status.ress_soc;
@@ -367,6 +373,10 @@ template <typename Messages> struct Pre20Session : SessionFixture {
                 params.dc_ev_status.ev_ress_soc = 42;
                 params.ev_maximum_current_limit = mdt::to_physical_value(200, mdt::Unit::A);
                 params.ev_maximum_voltage_limit = mdt::to_physical_value(400, mdt::Unit::V);
+                params.ev_energy_capacity = mdt::to_physical_value(50000, mdt::Unit::Wh);
+                params.ev_energy_request = mdt::to_physical_value(20000, mdt::Unit::Wh);
+                params.full_soc = 90;
+                params.bulk_soc = 80;
             } else {
                 req.requested_energy_transfer_mode = mdt::EnergyTransferMode::AC_three_phase_core;
                 auto& params = req.ac_ev_charge_parameter.emplace();
@@ -382,6 +392,10 @@ template <typename Messages> struct Pre20Session : SessionFixture {
             params.dc_ev_status.ev_ress_soc = 42;
             params.ev_maximum_current_limit = 200;
             params.ev_maximum_voltage_limit = 400;
+            params.ev_energy_capacity = 50000;
+            params.ev_energy_request = 20000;
+            params.full_soc = 90;
+            params.bulk_soc = 80;
         }
         queue(req);
     }
@@ -744,7 +758,17 @@ TEMPLATE_TEST_CASE("Fake DC CPD reports SoC and requests shutdown without provis
     REQUIRE(fixture.reported_soc == 42);
     REQUIRE(fixture.dc_ev_status_callbacks == 1);
     REQUIRE(fixture.dc_max_limit_callbacks == 0);
-    REQUIRE(fixture.ev_charge_parameter_callbacks == 0);
+    REQUIRE(fixture.ac_limit_callbacks == 0);
+    REQUIRE(fixture.ev_charge_parameter_callbacks == 1);
+    REQUIRE(fixture.charge_parameters->fake_dc);
+    REQUIRE(fixture.charge_parameters->dc.has_value());
+    REQUIRE(fixture.charge_parameters->dc->max_current == 200);
+    REQUIRE(fixture.charge_parameters->dc->max_voltage == 400);
+    REQUIRE(fixture.charge_parameters->dc->energy_capacity == 50000);
+    REQUIRE(fixture.charge_parameters->dc->energy_request == 20000);
+    REQUIRE(fixture.charge_parameters->dc->ress_soc == 42);
+    REQUIRE(fixture.charge_parameters->dc->full_soc == 90);
+    REQUIRE(fixture.charge_parameters->dc->bulk_soc == 80);
     REQUIRE(std::find(fixture.signals.begin(), fixture.signals.end(),
                       iso15118::session::feedback::Signal::START_CABLE_CHECK) == fixture.signals.end());
     REQUIRE(std::find(fixture.signals.begin(), fixture.signals.end(),
@@ -769,7 +793,7 @@ TEMPLATE_TEST_CASE("Fake DC CPD reports SoC and requests shutdown without provis
     }
     REQUIRE(fixture.dc_ev_status_callbacks == 1);
     REQUIRE(fixture.dc_max_limit_callbacks == 0);
-    REQUIRE(fixture.ev_charge_parameter_callbacks == 0);
+    REQUIRE(fixture.ev_charge_parameter_callbacks == 1);
     fixture.finish_session_after_shutdown();
     REQUIRE(fixture.session->is_finished());
 }
@@ -849,7 +873,24 @@ TEST_CASE("ISO 15118-2 Fake DC terminates a CPD that switches to AC") {
     fixture.finish_session_after_shutdown();
     REQUIRE(fixture.session->is_finished());
     REQUIRE(fixture.dc_max_limit_callbacks == 0);
+    REQUIRE(fixture.ev_charge_parameter_callbacks == 1);
+}
+
+TEMPLATE_TEST_CASE("Fake DC rejects invalid initial parameters without reporting charge parameters", "", Iso2Messages,
+                   DinMessages) {
+    Pre20Session<TestType> fixture{true, true};
+    fixture.start_authorization();
+    if constexpr (TestType::protocol == iso15118::ProtocolId::ISO15118_2) {
+        fixture.queue_invalid_fake_dc_parameters();
+    } else {
+        fixture.queue_invalid_fake_dc_din_parameters();
+    }
+    fixture.poll_response();
+    const auto response = fixture.template response<typename TestType::ParametersResponse>();
+    REQUIRE(response.response_code == decltype(response.response_code)::FAILED_WrongChargeParameter);
     REQUIRE(fixture.ev_charge_parameter_callbacks == 0);
+    REQUIRE(fixture.dc_max_limit_callbacks == 0);
+    REQUIRE(fixture.ac_limit_callbacks == 0);
 }
 
 TEST_CASE("ISO 15118-2 Fake DC preserves the validation failure and stop notification") {
