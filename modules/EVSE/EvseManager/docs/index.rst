@@ -79,8 +79,12 @@ The ``set_ac_charging_session_configuration`` command can override this policy a
 settings, and an optional ``mac_filter`` containing full EV MAC addresses or three-octet OUIs. Without a MAC filter,
 the configuration becomes the volatile default. With a filter, it applies to matching vehicles; the longest matching
 prefix wins, and unmatched vehicles use the default. MAC rules require the SLAC module to publish the EV MAC
-address. Rules can be overwritten but not removed until restart. Fake DC offers DIN 70121 when the HLC module
-supports it and optionally ISO 15118-2 according to ``allow_isod2``; ISO 15118-20 is excluded during Fake DC.
+address. Rules can be overwritten but not removed until restart. For an explicit runtime policy, Fake DC offers
+DIN 70121 when the HLC module supports it and optionally ISO 15118-2 according to ``allow_isod2``; ISO 15118-20 is
+excluded during Fake DC.
+The manifest-default Fake-DC policy offers both DIN and ISO 15118-2 when supported, even if ``ac_hlc_enabled`` is
+false. That setting still disables ordinary AC HLC; an explicit runtime policy controls its own protocol selection.
+If the HLC rejects the Fake-DC protocol configuration, Fake DC is disabled and the configured AC policy is applied.
 MAC filters accept six or twelve hexadecimal digits after removing colon and hyphen separators; matching is
 case insensitive.
 Configuration is applied before the next HLC negotiation and is not persisted across a restart.

@@ -136,7 +136,9 @@ public:
             is_available(types::iso15118::SupportedAppProtocol::ISO15118D20)) {
             protocols.app_protocols.push_back(types::iso15118::SupportedAppProtocol::ISO15118D20);
         }
-        if (policy.configuration.allow_isod2 && is_available(types::iso15118::SupportedAppProtocol::ISO15118D2)) {
+        const bool allow_isod2 = policy.configuration.allow_isod2 ||
+                                 (include_fake_dc && policy.manifest_default && policy.configuration.ac_with_soc);
+        if (allow_isod2 && is_available(types::iso15118::SupportedAppProtocol::ISO15118D2)) {
             protocols.app_protocols.push_back(types::iso15118::SupportedAppProtocol::ISO15118D2);
         }
         if (include_fake_dc && policy.configuration.ac_with_soc &&

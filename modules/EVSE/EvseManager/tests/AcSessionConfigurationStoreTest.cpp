@@ -173,7 +173,7 @@ TEST(AcSessionConfigurationStoreTest, ManifestDefaultPreservesOnlyHlcCapabilitie
     EXPECT_EQ(protocols.app_protocols[1], types::iso15118::SupportedAppProtocol::DIN70121);
 }
 
-TEST(AcSessionConfigurationStoreTest, ManifestDefaultHonorsProtocolFlagsForAcAndFakeDc) {
+TEST(AcSessionConfigurationStoreTest, ManifestFakeDcOffersIso2WithoutEnablingAcHlc) {
     AcSessionConfigurationStore store(make_configuration(false, false, true));
     types::iso15118::SupportedAppProtocols available;
     available.app_protocols = {types::iso15118::SupportedAppProtocol::ISO15118D20,
@@ -184,8 +184,48 @@ TEST(AcSessionConfigurationStoreTest, ManifestDefaultHonorsProtocolFlagsForAcAnd
     const auto policy = store.get_default();
     EXPECT_TRUE(store.protocols_for(policy, false).app_protocols.empty());
     const auto fake_dc_protocols = store.protocols_for(policy, true);
-    ASSERT_EQ(fake_dc_protocols.app_protocols.size(), 1);
-    EXPECT_EQ(fake_dc_protocols.app_protocols.front(), types::iso15118::SupportedAppProtocol::DIN70121);
+    ASSERT_EQ(fake_dc_protocols.app_protocols.size(), 2);
+    EXPECT_EQ(fake_dc_protocols.app_protocols[0], types::iso15118::SupportedAppProtocol::ISO15118D2);
+    EXPECT_EQ(fake_dc_protocols.app_protocols[1], types::iso15118::SupportedAppProtocol::DIN70121);
+}
+
+TEST(AcSessionConfigurationStoreTest, ExplicitFakeDcPolicyCanExcludeIso2) {
+    AcSessionConfigurationStore store(make_configuration(false, false, true));
+    types::iso15118::SupportedAppProtocols available;
+    available.app_protocols = {types::iso15118::SupportedAppProtocol::ISO15118D2,
+                               types::iso15118::SupportedAppProtocol::DIN70121};
+    store.set_available_protocols(available);
+    ASSERT_TRUE(store.set(make_configuration(false, false, true)));
+    const auto protocols = store.protocols_for(store.get_default(), true);
+    ASSERT_EQ(protocols.app_protocols.size(), 1);
+    EXPECT_EQ(protocols.app_protocols[0], types::iso15118::SupportedAppProtocol::DIN70121);
+    auto mac_policy = make_configuration(false, false, true);
+    mac_policy.mac_filter = std::vector<std::string>{"AA:BB:CC"};
+    ASSERT_TRUE(store.set(mac_policy));
+    EXPECT_EQ(store.protocols_for(store.get("AA:BB:CC:11:22:33"), true).app_protocols, protocols.app_protocols);
+}
+
+TEST(AcSessionConfigurationStoreTest, ManifestFakeDcOffersOnlyAvailableProtocols) {
+    AcSessionConfigurationStore store(make_configuration(false, false, true));
+    types::iso15118::SupportedAppProtocols available;
+    const auto policy = store.get_default();
+    for (const auto protocol :
+         {types::iso15118::SupportedAppProtocol::ISO15118D2, types::iso15118::SupportedAppProtocol::DIN70121}) {
+        available.app_protocols = {protocol};
+        store.set_available_protocols(available);
+        EXPECT_EQ(store.protocols_for(policy, true).app_protocols, available.app_protocols);
+    }
+    available.app_protocols.clear();
+    store.set_available_protocols(available);
+    EXPECT_TRUE(store.protocols_for(policy, true).app_protocols.empty());
+}
+
+TEST(AcSessionConfigurationStoreTest, ManifestFakeDcOffersBothProtocolsUntilCapabilitiesAreKnown) {
+    AcSessionConfigurationStore store(make_configuration(false, false, true));
+    const auto protocols = store.protocols_for(store.get_default(), true);
+    ASSERT_EQ(protocols.app_protocols.size(), 2);
+    EXPECT_EQ(protocols.app_protocols[0], types::iso15118::SupportedAppProtocol::ISO15118D2);
+    EXPECT_EQ(protocols.app_protocols[1], types::iso15118::SupportedAppProtocol::DIN70121);
 }
 
 TEST(AcSessionConfigurationStoreTest, DoesNotRequestProtocolsTheHlcDoesNotSupport) {
