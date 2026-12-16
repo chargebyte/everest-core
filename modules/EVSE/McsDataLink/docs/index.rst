@@ -206,9 +206,12 @@ context the firmware does not have:
    land in ``UNMATCHED`` with no ``enter_bcd`` to follow (note below) and refill
    the ``C_conn_retry`` budget on every restart. ``leave_bcd`` and
    ``dlink_terminate`` clear the expectation. The sequence only runs in Charger
-   states ``WaitingForAuthentication`` and ``PrepareCharging``; on DC the
-   ``dlink_error`` also starts a ``reinit_duration_ms`` reinit (default 3000 ms,
-   same as ``retry_wait_ms``), during which the request is a no-op.
+   states ``WaitingForAuthentication`` and ``PrepareCharging``. For DC sessions,
+   ``dlink_error`` can initiate a reinitialization: the charger first stops the
+   session and waits for open contactors and link teardown before applying the
+   configured CP transition. A D-LINK error received during that transition is
+   ignored by the charger. A ``request_error_routine`` received during reinit has
+   no effect; the default reinit duration is 3000 ms, as for ``retry_wait_ms``.
 #. In the same step the module re-arms matching itself: straight back to
    ``MATCHED`` when the carrier still stands (both V2G10-023 conditions hold
    again), or ``MATCHING`` with TT_EV_link_detect when it does not (the

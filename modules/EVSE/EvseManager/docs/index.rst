@@ -245,9 +245,15 @@ Session reinitialization
 ========================
 
 The ``reinit_charging_session`` command requests a temporary control-pilot transition without ending the
-charging transaction. If an HLC session is active and not already stopped or paused, EvseManager requests
-HLC stop; otherwise it switches the control pilot to X1 unless the CP oscillator-retain timer is still
-running. Reinit waits for the contactors to open, for active SLAC matching to end, and for any CP
+charging transaction. EvseManager requests HLC stop when HLC is active and the session has not already
+stopped or paused. DC HLC mode alone does not require a stop when no session or link is known and the
+contactors are open. If the contactors are closed, EvseManager requests HLC stop and waits for D-LINK
+teardown or the stop timeout when a protocol was selected; otherwise it waits for an HLC stop
+indication or the stop timeout. After the required HLC stop completes, the control pilot is switched
+to X1 unless the CP oscillator-retain timer is still running. When an HLC protocol has been selected,
+Reinit waits for its D-LINK teardown. If teardown is still pending at the stop timeout, EvseManager
+forces the power path off and finishes the session after the contactors open.
+It also waits for the contactors to open, for active SLAC matching to end, and for any CP
 oscillator-retain timer to expire. If the EV does not stop in time, EvseManager forces the power path off.
 If SLAC does not become unmatched within the additional stop timeout, the session finishes instead of
 remaining in the stopping state indefinitely. The extra timeout is 20 s after the initial stop timeout,

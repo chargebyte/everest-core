@@ -601,6 +601,8 @@ private:
         // cleared that flag since.
         bool stopping_for_evse_pause{false};
         bool stopping_hlc_stop_requested{false};
+        // A selected HLC protocol has not yet reported its data-link teardown.
+        bool hlc_session_teardown_pending{false};
         bool d20_pause_cancelled_for_stop{false};
         bool reinit_cp_transition_started{false};
         bool reinit_forced_cp_state_observed{false};

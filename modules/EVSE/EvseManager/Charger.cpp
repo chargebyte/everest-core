@@ -260,6 +260,7 @@ void Charger::run_state_machine() {
         case EvseState::Idle:
             // make sure we signal availability to potential new cars
             if (initialize_state) {
+                internal_context.hlc_session_teardown_pending = false;
                 bcb_toggle_reset();
                 shared_context.iec_allow_close_contactor = false;
                 if (config_context.charge_mode == ChargeMode::AC) {
@@ -774,6 +775,7 @@ void Charger::run_state_machine() {
                 break;
             }
             if (initialize_state) {
+                internal_context.hlc_session_teardown_pending = false;
                 session_log.evse(false, fmt::format("Reinit sequence started (method: {}, duration: {} ms)",
                                                     types::evse_manager::reinit_state_enum_to_string(
                                                         shared_context.reinit_configuration.state_transition.value()),
@@ -1336,6 +1338,10 @@ void Charger::run_state_machine() {
                 internal_context.stopping_hlc_stop_requested = false;
 
                 if (shared_context.hlc_charging_active and
+                    (not reinit or config_context.charge_mode != ChargeMode::DC or
+                     internal_context.hlc_session_teardown_pending or shared_context.dlink_established or
+                     shared_context.matching_started or shared_context.slac_matched or
+                     not shared_context.contactor_open) and
                     (not reinit or shared_context.hlc_charging_terminate_pause == HlcTerminatePause::Unknown)) {
                     if (shared_context.hlc_d20_active and evse_pause and shared_context.hlc_d20_dynamic_mode) {
                         // [V2G20-2115]: in dynamic control mode the SECC sets the power and may only ask for a pause
@@ -1414,6 +1420,14 @@ void Charger::run_state_machine() {
                 bsp->allow_power_on(false, types::evse_board_support::Reason::PowerOff);
                 internal_context.stopping_charging_timeout_handled = true;
                 if (shared_context.stopping_charging_target_state == EvseState::Reinit) {
+                    if (internal_context.hlc_session_teardown_pending) {
+                        EVLOG_warning << "StoppingCharging: HLC teardown still pending; ending session.";
+                        shared_context.stopping_charging_target_state = EvseState::Finished;
+                        if (not shared_context.last_stop_transaction_reason.has_value()) {
+                            shared_context.last_stop_transaction_reason =
+                                types::evse_manager::StopTransactionReason::Other;
+                        }
+                    }
                     if (not internal_context.session_stop_pwm_off_deadline.has_value()) {
                         cp_state_X1();
                     }
@@ -1436,9 +1450,16 @@ void Charger::run_state_machine() {
             }
 
             if (shared_context.stopping_charging_target_state == EvseState::Reinit) {
-                const bool reinit_hlc_stopped =
-                    !shared_context.hlc_charging_active ||
+                const bool dc_without_link = config_context.charge_mode == ChargeMode::DC and
+                                             not shared_context.dlink_established and
+                                             not shared_context.matching_started and not shared_context.slac_matched and
+                                             not internal_context.stopping_hlc_stop_requested;
+                const bool legacy_hlc_stopped =
+                    dc_without_link or not shared_context.hlc_charging_active or
                     shared_context.hlc_charging_terminate_pause != HlcTerminatePause::Unknown;
+                const bool reinit_hlc_stopped =
+                    internal_context.stopping_charging_timeout_handled or
+                    (not internal_context.hlc_session_teardown_pending and legacy_hlc_stopped);
 
                 const bool retain_time_elapsed = not internal_context.session_stop_pwm_off_deadline.has_value();
 
@@ -2220,7 +2241,11 @@ bool Charger::start_reinit_locked(const types::evse_manager::ReinitConfiguration
         internal_context.stopping_charging_timeout_ms =
             std::min(internal_context.stopping_charging_timeout_ms, reinit_timeout_ms);
         internal_context.stopping_charging_timeout_handled = false;
-        if (shared_context.hlc_charging_active and not hlc_stop_already_requested and
+        if (shared_context.hlc_charging_active and
+            (config_context.charge_mode != ChargeMode::DC or internal_context.hlc_session_teardown_pending or
+             shared_context.dlink_established or shared_context.matching_started or shared_context.slac_matched or
+             not shared_context.contactor_open) and
+            not hlc_stop_already_requested and
             shared_context.hlc_charging_terminate_pause == HlcTerminatePause::Unknown) {
             signal_hlc_stop_charging();
             internal_context.stopping_hlc_stop_requested = true;
@@ -2234,7 +2259,7 @@ bool Charger::start_reinit_locked(const types::evse_manager::ReinitConfiguration
                shared_context.current_state == EvseState::T_step_EF ||
                shared_context.current_state == EvseState::SwitchPhases || !shared_context.contactor_open ||
                internal_context.session_stop_pwm_off_deadline.has_value() || shared_context.matching_started ||
-               shared_context.slac_matched) {
+               shared_context.slac_matched || internal_context.hlc_session_teardown_pending) {
         shared_context.stopping_charging_target_state = EvseState::Reinit;
         set_state(EvseState::StoppingCharging);
     } else {
@@ -2911,6 +2936,10 @@ types::iso15118::DcEvseMinimumLimits Charger::get_evse_min_hlc_limits() {
 // HLC stack signalled a pause request for the lower layers.
 void Charger::dlink_pause() {
     Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_dlink_pause);
+    internal_context.hlc_session_teardown_pending = false;
+    if (shared_context.current_state == EvseState::Reinit) {
+        return;
+    }
     if (shared_context.current_state == EvseState::Idle) {
         // Late teardown signal of an already-unplugged session (the D-LINK events trail the TCP
         // close): Idle has reset all session state -- do not re-arm hlc_charging_terminate_pause
@@ -2935,6 +2964,10 @@ bool Charger::dlink_terminate() {
     {
         Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_dlink_terminate);
         shared_context.dlink_established = false;
+        internal_context.hlc_session_teardown_pending = false;
+        if (shared_context.current_state == EvseState::Reinit) {
+            return false;
+        }
         if (shared_context.current_state == EvseState::Idle) {
             // Late teardown signal of an already-unplugged session: see dlink_pause().
             return false;
@@ -3027,6 +3060,7 @@ void Charger::notify_session_stop_res_sent(types::iso15118::SessionStopAction ac
 void Charger::notify_hlc_session_started_by_ev() {
     Everest::scoped_lock_timeout lock(state_machine_mutex,
                                       Everest::MutexDescription::Charger_notify_hlc_session_started_by_ev);
+    internal_context.hlc_session_teardown_pending = true;
     // Only a session the EV ended itself is resumed this way; an EVSE pause resumes when its reason is gone.
     if (shared_context.current_state == EvseState::ChargingPausedEV and shared_context.hlc_charging_active and
         shared_context.hlc_charging_terminate_pause != HlcTerminatePause::Unknown) {
@@ -3045,6 +3079,7 @@ void Charger::dlink_error() {
         Everest::scoped_lock_timeout lock(state_machine_mutex, Everest::MutexDescription::Charger_dlink_error);
         // HLC handled the lost link; a later SLAC error routine is a new matching failure ([V2G3-M06-07]).
         shared_context.dlink_established = false;
+        internal_context.hlc_session_teardown_pending = false;
 
         if (shared_context.current_state == EvseState::Reinit) {
             EVLOG_debug << "Ignoring D-LINK_ERROR.req because charging-session reinitialization is active";
@@ -3084,7 +3119,8 @@ void Charger::dlink_error() {
         // in this case as the session can not continue anyway; stop PWM and power instead so the
         // StoppingCharging state can proceed to Finished once the contactors are open.
         const bool stopping_for_good = shared_context.current_state == EvseState::StoppingCharging and
-                                       (not shared_context.flag_transaction_active or
+                                       (shared_context.stopping_charging_target_state == EvseState::Finished or
+                                        not shared_context.flag_transaction_active or
                                         not shared_context.flag_authorized or shared_context.flag_disable_requested);
         if (stopping_for_good or shared_context.current_state == EvseState::Finished) {
             session_log.evse(false, "D-LINK_ERROR while the session is stopping or finished: not restarting matching");
