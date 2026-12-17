@@ -62,6 +62,15 @@ public:
         return true;
     }
 
+    bool remove(const std::string& filter) {
+        const auto normalized = normalize_mac(filter);
+        if (!normalized.has_value()) {
+            return false;
+        }
+        std::scoped_lock lock(mutex);
+        return mac_policies.erase(*normalized) > 0;
+    }
+
     Policy get(const std::string& mac) const {
         const auto normalized_mac = normalize_mac(mac);
         std::scoped_lock lock(mutex);

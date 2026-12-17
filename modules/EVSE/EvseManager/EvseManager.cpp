@@ -2226,6 +2226,22 @@ void EvseManager::handle_dlink_ready(bool value) {
     }
 }
 
+bool EvseManager::remove_ac_charging_session_configuration(const std::string& mac_filter) {
+    if (config.charge_mode != "AC" or ac_session_configuration_store == nullptr or
+        not ac_session_configuration_store->remove(mac_filter)) {
+        return false;
+    }
+    std::string current_mac;
+    {
+        std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
+        current_mac = current_ev_mac;
+    }
+    if (not ev_plugged_in.load() and not hlc_link_in_use.load() and not fake_dc_attempt.is_active()) {
+        apply_ac_session_configuration(current_mac);
+    }
+    return true;
+}
+
 bool EvseManager::set_ac_charging_session_configuration(
     const types::evse_manager::ACChargingSessionConfiguration& configuration) {
     if (config.charge_mode != "AC" or ac_session_configuration_store == nullptr) {

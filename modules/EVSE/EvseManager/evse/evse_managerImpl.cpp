@@ -547,6 +547,10 @@ void evse_managerImpl::handle_set_plug_and_charge_configuration(
     }
 }
 
+bool evse_managerImpl::handle_remove_ac_charging_session_configuration(std::string& mac_filter) {
+    return mod->remove_ac_charging_session_configuration(mac_filter);
+}
+
 bool evse_managerImpl::handle_set_ac_charging_session_configuration(
     types::evse_manager::ACChargingSessionConfiguration& ac_charging_session_configuration) {
     return mod->set_ac_charging_session_configuration(ac_charging_session_configuration);

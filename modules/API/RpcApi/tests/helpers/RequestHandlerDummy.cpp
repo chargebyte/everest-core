@@ -6,12 +6,19 @@
 using namespace types::json_rpc_api;
 
 bool RequestHandlerDummy::reinit_result = true;
+std::string RequestHandlerDummy::last_removed_mac_filter;
 types::evse_manager::ReinitConfiguration RequestHandlerDummy::last_reinit_configuration;
 types::evse_manager::ACChargingSessionConfiguration RequestHandlerDummy::last_ac_session_configuration;
 
 types::json_rpc_api::ErrorResObj RequestHandlerDummy::set_ac_session_configuration(
     int32_t, const types::evse_manager::ACChargingSessionConfiguration& configuration) {
     last_ac_session_configuration = configuration;
+    return {types::json_rpc_api::ResponseErrorEnum::NoError};
+}
+
+types::json_rpc_api::ErrorResObj RequestHandlerDummy::remove_ac_session_configuration(int32_t,
+                                                                                      const std::string& mac_filter) {
+    last_removed_mac_filter = mac_filter;
     return {types::json_rpc_api::ResponseErrorEnum::NoError};
 }
 

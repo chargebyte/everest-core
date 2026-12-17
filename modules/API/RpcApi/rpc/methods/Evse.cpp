@@ -297,6 +297,13 @@ RPCDataTypes::ErrorResObj Evse::set_ac_session_configuration(int32_t evse_index,
     }
 }
 
+RPCDataTypes::ErrorResObj Evse::remove_ac_session_configuration(int32_t evse_index, std::string mac_filter) {
+    if (!m_dataobj.get_evse_store(evse_index)) {
+        return {RPCDataTypes::ResponseErrorEnum::ErrorInvalidEVSEIndex};
+    }
+    return m_request_handler_ptr->remove_ac_session_configuration(evse_index, mac_filter);
+}
+
 RPCDataTypes::ErrorResObj Evse::reinit_charging_session(int32_t evse_index,
                                                         std::optional<nlohmann::json> reinit_configuration) {
     RPCDataTypes::ErrorResObj res{};

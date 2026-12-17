@@ -245,5 +245,36 @@ TEST(AcSessionConfigurationStoreTest, DoesNotRequestProtocolsTheHlcDoesNotSuppor
     EXPECT_EQ(ac_protocols.app_protocols.front(), types::iso15118::SupportedAppProtocol::ISO15118D20);
 }
 
+TEST(AcSessionConfigurationStoreTest, RemovesOnlyTheSpecifiedRuleAndFallsBack) {
+    AcSessionConfigurationStore store([] {
+        types::evse_manager::ACChargingSessionConfiguration cfg{};
+        cfg.allow_isod20 = true;
+        cfg.allow_isod2 = true;
+        cfg.ac_with_soc = false;
+        return cfg;
+    }());
+    types::evse_manager::ACChargingSessionConfiguration cfg{};
+    cfg.allow_isod20 = false;
+    cfg.allow_isod2 = true;
+    cfg.ac_with_soc = false;
+    cfg.mac_filter = std::vector<std::string>{"AA:BB:CC", "11:22:33:44:55:66"};
+    ASSERT_TRUE(store.set(cfg));
+    cfg.ac_with_soc = true;
+    cfg.mac_filter = std::vector<std::string>{"AA:BB:CC:11:22:33"};
+    ASSERT_TRUE(store.set(cfg));
+    EXPECT_FALSE(store.remove("bad"));
+    EXPECT_FALSE(store.remove("00:11:22"));
+    EXPECT_TRUE(store.get("AA:BB:CC:11:22:33").configuration.ac_with_soc);
+    EXPECT_TRUE(store.remove("aa-bb-cc-11-22-33"));
+    EXPECT_FALSE(store.get("AA:BB:CC:11:22:33").configuration.ac_with_soc);
+    EXPECT_FALSE(store.get("AA:BB:CC:11:22:33").manifest_default);
+    EXPECT_TRUE(store.remove("aa:bb:cc"));
+    EXPECT_TRUE(store.get("AA:BB:CC:11:22:33").manifest_default);
+    EXPECT_FALSE(store.get("11:22:33:44:55:66").manifest_default);
+    EXPECT_FALSE(store.remove("aa:bb:cc"));
+    EXPECT_TRUE(store.remove("11:22:33:44:55:66"));
+    EXPECT_FALSE(store.has_mac_rules());
+}
+
 } // namespace
 } // namespace module

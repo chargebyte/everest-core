@@ -145,6 +145,17 @@ cmds:
     result:
       description: Returns true if the configuration was accepted
       type: boolean
+  remove_ac_charging_session_configuration:
+    description: >-
+      Removes the AC session configuration for one MAC address or OUI. Returns false if no matching rule exists. The
+      change takes effect when the session configuration is next selected.
+    arguments:
+      mac_filter:
+        description: Full MAC address or three-octet OUI identifying the rule to remove
+        type: string
+    result:
+      description: Returns true only if a matching rule was removed
+      type: boolean
   update_allowed_energy_transfer_modes:
     description: >-
       Sets the supported energy transfer mode for ISO15118. It is expected that this command will update the ISO15118

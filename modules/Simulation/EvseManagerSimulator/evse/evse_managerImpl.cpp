@@ -95,6 +95,10 @@ void evse_managerImpl::handle_set_plug_and_charge_configuration(
     // your code for cmd set_plug_and_charge_configuration goes here
 }
 
+bool evse_managerImpl::handle_remove_ac_charging_session_configuration(std::string& mac_filter) {
+    return true;
+}
+
 bool evse_managerImpl::handle_set_ac_charging_session_configuration(
     types::evse_manager::ACChargingSessionConfiguration& ac_charging_session_configuration) {
     return true;

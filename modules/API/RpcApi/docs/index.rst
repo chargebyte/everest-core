@@ -493,6 +493,19 @@ by EvseManager returns ``ErrorValuesNotApplied``.
      "error": "$ResponseErrorEnum"
    }
 
+EVSE.RemoveACSessionConfiguration
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Removes one MAC address or OUI rule. Unknown valid filters are accepted. A matching less-specific rule or the
+configuration default applies when the session policy is next selected. The filter uses the same format as
+``EVSE.SetACSessionConfiguration``. The request takes ``evse_index`` and ``mac_filter`` and returns an error value.
+
+.. code-block:: json
+
+   {"evse_index": 1, "mac_filter": "AA:BB:CC:DD:EE:FF"}
+
+The result contains ``error``, with ``NoError`` on success.
+
 EVSE.SetACSessionConfiguration
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

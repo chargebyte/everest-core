@@ -972,6 +972,27 @@ TEST_F(RpcHandlerTest, EvseEnableConnectorReq) {
                               expected_error_invalid_connector_index, is_key_value_in_json_rpc_result);
 }
 
+TEST_F(RpcHandlerTest, EvseRemoveACSessionConfiguration) {
+    initialize_evse_index();
+    WebSocketTestClient client("127.0.0.1", test_port);
+    ASSERT_TRUE(client.connect());
+    ASSERT_TRUE(client.wait_until_connected(std::chrono::seconds(2)));
+    client.send_api_hello_req();
+    client.wait_for_data(std::chrono::seconds(1));
+
+    const types::json_rpc_api::ErrorResObj success{RPCDataTypes::ResponseErrorEnum::NoError};
+    const types::json_rpc_api::ErrorResObj invalid{RPCDataTypes::ResponseErrorEnum::ErrorInvalidEVSEIndex};
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.RemoveACSessionConfiguration",
+                                                      {{"evse_index", 1}, {"mac_filter", "AA:BB:CC"}}, 1),
+                              create_json_rpc_response(success, 1));
+    EXPECT_EQ(RequestHandlerDummy::last_removed_mac_filter, "AA:BB:CC");
+    send_req_and_validate_res(client,
+                              create_json_rpc_request("EVSE.RemoveACSessionConfiguration",
+                                                      {{"evse_index", 99}, {"mac_filter", "AA:BB:CC"}}, 2),
+                              create_json_rpc_response(invalid, 2));
+}
+
 TEST_F(RpcHandlerTest, EvseSetACSessionConfiguration) {
     initialize_evse_index();
     WebSocketTestClient client("127.0.0.1", test_port);

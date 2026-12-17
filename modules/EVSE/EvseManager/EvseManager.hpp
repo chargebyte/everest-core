@@ -382,6 +382,7 @@ public:
     }
     bool
     set_ac_charging_session_configuration(const types::evse_manager::ACChargingSessionConfiguration& configuration);
+    bool remove_ac_charging_session_configuration(const std::string& mac_filter);
     bool reinit_charging_session(const types::evse_manager::ReinitConfiguration& configuration);
     // ev@1fce4c5e-0ab8-41bb-90f7-14277703d2ac:v1
 

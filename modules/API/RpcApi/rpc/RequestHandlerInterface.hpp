@@ -25,6 +25,8 @@ public:
     virtual RPCDataTypes::ErrorResObj
     set_ac_session_configuration(int32_t evse_index,
                                  const types::evse_manager::ACChargingSessionConfiguration& configuration) = 0;
+    virtual RPCDataTypes::ErrorResObj remove_ac_session_configuration(int32_t evse_index,
+                                                                      const std::string& mac_filter) = 0;
     virtual RPCDataTypes::ErrorResObj set_dc_charging(const int32_t evse_index, bool charging_allowed,
                                                       float max_power) = 0;
     virtual RPCDataTypes::ErrorResObj set_dc_charging_power(const int32_t evse_index, float max_power) = 0;
