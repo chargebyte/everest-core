@@ -2,6 +2,7 @@ set(TEST_TARGET_NAME ${PROJECT_NAME}_evse_manager_consumer_API_session_info_test
 
 add_executable(${TEST_TARGET_NAME}
     session_info_tests.cpp
+    reinit_request_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../session_info.cpp
 )
 

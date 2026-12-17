@@ -76,6 +76,16 @@ channels:
     messages:
       receive_reply_stop_transaction:
         $ref: '#/components/messages/receive_reply_stop_transaction'
+  send_request_reinit_charging_session:
+    address: 'm2e/reinit_charging_session'
+    messages:
+      send_request_reinit_charging_session:
+        $ref: '#/components/messages/send_request_reinit_charging_session'
+  receive_reply_reinit_charging_session:
+    address: null
+    messages:
+      receive_reply_reinit_charging_session:
+        $ref: '#/components/messages/receive_reply_reinit_charging_session'
   send_request_force_unlock:
     address: 'm2e/force_unlock'
     messages:
@@ -502,6 +512,22 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/receive_reply_stop_transaction'
+  send_request_reinit_charging_session:
+    title: 'Send request to reinitialize the charging session'
+    action: send
+    channel:
+      $ref: '#/channels/send_request_reinit_charging_session'
+    description: 'Direction: Module to EVerest'
+    reply:
+      address:
+        location: "$message.header#/replyTo"
+      channel:
+        $ref: '#/channels/receive_reply_reinit_charging_session'
+  receive_reply_reinit_charging_session:
+    title: 'Reply'
+    action: receive
+    channel:
+      $ref: '#/channels/receive_reply_reinit_charging_session'
   send_request_force_unlock:
     title: 'Send request to force unlock'
     action: send
@@ -1194,6 +1220,43 @@ components:
       contentType: application/json
       payload:
         $ref: '#/components/schemas/StopTransactionReply'
+    send_request_reinit_charging_session:
+      name: send_request_reinit_charging_session
+      title: 'Request charging session reinitialization'
+      summary: >-
+        Reinitialize an active charging session. Omitted configuration properties use the configured defaults.
+        The session may end if stopping or restarting safely is not possible.
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - payload
+        properties:
+          headers:
+            type: object
+            properties:
+              replyTo:
+                type: string
+                minLength: 1
+                description: >-
+                  Address to send the response to. Omit it to discard the response. An invalid address rejects
+                  the request.
+          payload:
+            $ref: '#/components/schemas/ReinitConfiguration'
+      examples:
+        - payload:
+            headers:
+              replyTo: everest_api/1/{interface_type}/{module_id}/e2m/{operation_name}/{uuid}
+            payload:
+              state_transition: CPStateF
+              duration: 1000
+    receive_reply_reinit_charging_session:
+      name: receive_reply_reinit_charging_session
+      title: 'Reply to charging session reinitialization request'
+      summary: 'True if the reinitialization sequence was accepted.'
+      contentType: application/json
+      payload:
+        type: boolean
     send_request_force_unlock:
       name: send_request_force_unlock
       title: 'Request force unlock'
@@ -2828,6 +2891,22 @@ components:
         - Timeout
         - ReqEnergyTransferRejected
         - EVSEDisabled
+    ReinitConfiguration:
+      type: object
+      additionalProperties: false
+      properties:
+        state_transition:
+          type: string
+          description: Control-pilot state to apply during reinitialization.
+          enum:
+            - CPStateE
+            - CPStateF
+            - CPStateX1
+        duration:
+          type: integer
+          minimum: 100
+          maximum: 2147483647
+          description: Duration of the state transition in milliseconds.
     StopTransactionRequest:
       description: >-
         Request for a stop transaction containing the reason and an optional

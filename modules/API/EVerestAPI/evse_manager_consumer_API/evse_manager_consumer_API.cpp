@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
 #include "evse_manager_consumer_API.hpp"
+#include "reinit_request.hpp"
 
 #include <everest_api_types/auth/wrapper.hpp>
 #include <everest_api_types/energy/API.hpp>
@@ -97,6 +98,7 @@ void evse_manager_consumer_API::ready() {
     generate_api_cmd_pause_charging();
     generate_api_cmd_resume_charging();
     generate_api_cmd_stop_transaction();
+    generate_api_cmd_reinit_charging_session();
     generate_api_cmd_force_unlock();
     generate_api_cmd_random_delay_enable();
     generate_api_cmd_random_delay_disable();
@@ -187,6 +189,22 @@ void evse_manager_consumer_API::generate_api_cmd_stop_transaction() {
             return true;
         }
         return false;
+    });
+}
+
+void evse_manager_consumer_API::generate_api_cmd_reinit_charging_session() {
+    helper.subscribe_api_topic("reinit_charging_session", [this](std::string const& data) {
+        std::optional<std::string> reply_to;
+        nlohmann::json payload;
+        if (!deserialize_request(data, reply_to, payload)) {
+            return false;
+        }
+        auto configuration = parse_reinit_configuration(payload);
+        if (!configuration) {
+            return false;
+        }
+        mqtt_v.publish_reply(reply_to, r_evse_manager->call_reinit_charging_session(*configuration));
+        return true;
     });
 }
 
