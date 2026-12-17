@@ -34,6 +34,7 @@ struct VasService {
 struct SessionProtocolConfig {
     std::vector<ProtocolId> supported_protocols{ProtocolId::ISO15118_20};
     bool fake_dc_enabled{false};
+    bool reject_custom_protocol{false};
 };
 
 struct EvseSetupConfig {
@@ -50,6 +51,7 @@ struct EvseSetupConfig {
     std::optional<d20::SaeDerTransferLimits> der_sae_limits;
     std::vector<d20::ControlMobilityNeedsModes> control_mobility_modes;
     std::optional<std::string> custom_protocol{std::nullopt};
+    bool reject_custom_protocol{false};
     std::optional<d20::AcSetupConfig> ac_setup_config{std::nullopt};
     std::optional<d20::BptSetupConfig> bpt_setup_config{std::nullopt};
     std::optional<d20::DerIecSetupConfig> der_iec_setup_config{std::nullopt};
@@ -139,6 +141,7 @@ struct SessionConfig {
     std::vector<d20::ControlMobilityNeedsModes> supported_control_mobility_modes;
 
     std::optional<std::string> custom_protocol{std::nullopt};
+    bool reject_custom_protocol{false};
     bool selecting_sap_based_on_energy_service{false};
 
     std::vector<ProtocolId> supported_protocols{ProtocolId::ISO15118_20};

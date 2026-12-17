@@ -481,6 +481,7 @@ void TbdController::update_session_protocol_config(const session::SessionProtoco
     auto setup = evse_setup.handle();
     setup->fake_dc_enabled = config.fake_dc_enabled;
     setup->supported_protocols = config.supported_protocols;
+    setup->reject_custom_protocol = config.reject_custom_protocol;
 }
 
 void TbdController::update_ac_setup_config(const d20::AcSetupConfig& ac_setup_config) {

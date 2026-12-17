@@ -3,12 +3,44 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <vector>
 
+#include <generated/types/iso15118.hpp>
 #include <iso15118/session/protocol.hpp>
 
 namespace module::charger {
+
+inline std::vector<iso15118::ProtocolId>
+filter_runtime_protocol_offer(std::vector<iso15118::ProtocolId> available,
+                              const std::optional<types::iso15118::SupportedAppProtocols>& runtime_offer) {
+    if (not runtime_offer) {
+        return available;
+    }
+    const auto& requested = runtime_offer->app_protocols;
+    const auto is_requested = [&](iso15118::ProtocolId protocol) {
+        types::iso15118::SupportedAppProtocol requested_protocol;
+        switch (protocol) {
+        case iso15118::ProtocolId::ISO15118_20:
+            requested_protocol = types::iso15118::SupportedAppProtocol::ISO15118D20;
+            break;
+        case iso15118::ProtocolId::ISO15118_2:
+            requested_protocol = types::iso15118::SupportedAppProtocol::ISO15118D2;
+            break;
+        case iso15118::ProtocolId::DIN70121:
+            requested_protocol = types::iso15118::SupportedAppProtocol::DIN70121;
+            break;
+        default:
+            return false;
+        }
+        return std::find(requested.begin(), requested.end(), requested_protocol) != requested.end();
+    };
+    available.erase(
+        std::remove_if(available.begin(), available.end(), [&](auto protocol) { return not is_requested(protocol); }),
+        available.end());
+    return available;
+}
 
 struct SupportedProtocolPolicyResult {
     std::vector<iso15118::ProtocolId> protocols;
@@ -42,7 +74,6 @@ compute_supported_protocols(const std::vector<iso15118::ProtocolId>& configured_
         configured_offer_empty
             ? options.supports_iso15118_2 or (options.supports_din70121 and not options.enforce_tls)
             : std::any_of(configured_protocols.begin(), configured_protocols.end(), usable_for_fake_dc);
-    const bool apply_fake_dc = options.fake_dc_requested and fake_dc_protocol_available;
     bool din_removed{false};
     bool din_removed_for_tls{false};
 
@@ -51,7 +82,8 @@ compute_supported_protocols(const std::vector<iso15118::ProtocolId>& configured_
         din_removed_for_tls =
             std::find(offered.begin(), offered.end(), iso15118::ProtocolId::DIN70121) != offered.end();
         offered.erase(std::remove(offered.begin(), offered.end(), iso15118::ProtocolId::DIN70121), offered.end());
-    } else if (not configured_offer_empty and options.ac_energy_transfer_mode and not apply_fake_dc) {
+    }
+    if (not options.fake_dc_requested and not configured_offer_empty and options.ac_energy_transfer_mode) {
         const auto din = std::find(offered.begin(), offered.end(), iso15118::ProtocolId::DIN70121);
         if (din != offered.end()) {
             offered.erase(din);

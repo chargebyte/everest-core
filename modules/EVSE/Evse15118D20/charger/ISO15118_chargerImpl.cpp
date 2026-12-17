@@ -653,7 +653,7 @@ void ISO15118_chargerImpl::ready() {
 
     {
         std::scoped_lock lock(GEL);
-        configured_protocol_offer = supported_protocols;
+        configured_protocol_offer = filter_runtime_protocol_offer(supported_protocols, requested_protocol_offer);
         apply_supported_protocols();
     }
 
@@ -1097,6 +1097,14 @@ iso15118::session::feedback::Callbacks ISO15118_chargerImpl::create_callbacks() 
     // DIN SPEC 70121 / ISO 15118-2 only: the EV's DC_EVStatus, above all its state of charge, which the
     // -20 charge loop instead reports through DisplayParameters.
     callbacks.dc_ev_status = [this](const feedback::DcEvStatus& ev_status) {
+        bool log_fake_dc_status;
+        {
+            std::scoped_lock lock(GEL);
+            log_fake_dc_status = fake_dc_requested;
+        }
+        if (log_fake_dc_status) {
+            EVLOG_info << fmt::format("Fake-DC received DIN/ISO 15118-2 EV status: SoC {}.", ev_status.ress_soc);
+        }
         publish_dc_ev_status(convert_dc_ev_status(ev_status));
     };
 
@@ -1939,8 +1947,13 @@ void ISO15118_chargerImpl::handle_no_energy_pause_charging(types::iso15118::NoEn
 bool ISO15118_chargerImpl::handle_update_supported_app_protocols(
     types::iso15118::SupportedAppProtocols& supported_app_protocols) {
     if (supported_app_protocols.app_protocols.empty()) {
-        EVLOG_warning << "No supported app protocols configured";
-        return false;
+        EVLOG_info << "No app protocols configured; HLC negotiation will reject the EV offer";
+        std::scoped_lock lock(GEL);
+        configured_protocol_offer.clear();
+        supported_protocol_offer_was_updated = true;
+        requested_protocol_offer = supported_app_protocols;
+        apply_supported_protocols();
+        return true;
     }
 
     std::string configured_protocols;
@@ -1958,6 +1971,7 @@ bool ISO15118_chargerImpl::handle_update_supported_app_protocols(
     // interface exists so a test setup can switch a protocol off). Kept in priority order -- ISO 15118-20,
     // ISO 15118-2, DIN SPEC 70121 -- regardless of the order requested. Takes effect at the next session.
     // A protocol that is not configured cannot be switched on here.
+    std::scoped_lock lock(GEL);
     bool all_supported{true};
     const auto requested = [&](types::iso15118::SupportedAppProtocol protocol) {
         return std::find(supported_app_protocols.app_protocols.begin(), supported_app_protocols.app_protocols.end(),
@@ -1987,14 +2001,23 @@ bool ISO15118_chargerImpl::handle_update_supported_app_protocols(
     }
 
     if (offered.empty()) {
-        EVLOG_warning << "None of the requested app protocols is configured; keeping the current offer";
+        EVLOG_warning << "None of the requested app protocols is configured; rejecting protocol negotiation";
+        configured_protocol_offer.clear();
+        supported_protocol_offer_was_updated = true;
+        requested_protocol_offer = supported_app_protocols;
+        apply_supported_protocols();
         return false;
     }
 
-    std::scoped_lock lock(GEL);
     configured_protocol_offer = offered;
+    supported_protocol_offer_was_updated = true;
+    requested_protocol_offer = supported_app_protocols;
     apply_supported_protocols();
-    return all_supported;
+    const SupportedProtocolPolicyOptions options{fake_dc_requested, ac_energy_transfer_mode,
+                                                 mod->config.supported_ISO15118_2, mod->config.supported_DIN70121,
+                                                 mod->config.tls_negotiation_strategy == "ENFORCE_TLS"};
+    const auto policy = compute_supported_protocols(offered, setup_config.supported_protocols, options);
+    return all_supported and (not fake_dc_requested or policy.fake_dc_protocol_available);
 }
 
 void ISO15118_chargerImpl::apply_supported_protocols() {
@@ -2005,21 +2028,32 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
     const bool protocol_unavailable = fake_dc_requested and not policy.fake_dc_protocol_available;
     if (protocol_unavailable and not fake_dc_protocol_unavailable) {
         EVLOG_error << "Fake-DC was requested, but neither ISO 15118-2 nor DIN SPEC 70121 is usable; "
-                       "refusing to fall back to ISO 15118-20";
+                       "the requested offer cannot support Fake-DC";
     }
     fake_dc_protocol_unavailable = protocol_unavailable;
     const bool fake_dc_activated = fake_dc_requested and not setup_config.fake_dc_enabled;
     const bool fake_dc_deactivated = not fake_dc_requested and setup_config.fake_dc_enabled;
     setup_config.fake_dc_enabled = fake_dc_requested;
+    setup_config.reject_custom_protocol = supported_protocol_offer_was_updated and configured_protocol_offer.empty();
+    const auto update_controller_protocol_config = [this] {
+        if (controller) {
+            controller->update_session_protocol_config(
+                {setup_config.supported_protocols, fake_dc_requested, setup_config.reject_custom_protocol});
+        }
+    };
 
-    // ready() builds the offer only after the TLS chain lookup, while EvseManager may deliver its first energy-mode
-    // update concurrently. Keep the Fake-DC flag in the setup snapshot for the SAP engine.
+    // Keep an explicitly empty runtime offer empty, including for custom protocol negotiation.
+    if (configured_protocol_offer.empty() and supported_protocol_offer_was_updated) {
+        setup_config.supported_protocols.clear();
+        update_controller_protocol_config();
+        return;
+    }
+
     if (configured_protocol_offer.empty()) {
+        // The configured offer is built in ready(), after the TLS chain lookup.
         if (fake_dc_requested) {
             setup_config.supported_protocols = std::move(policy.protocols);
-            if (controller) {
-                controller->update_session_protocol_config({setup_config.supported_protocols, fake_dc_requested});
-            }
+            update_controller_protocol_config();
         }
         return;
     }
@@ -2033,9 +2067,8 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
         if (fake_dc_deactivated and policy.din_removed) {
             EVLOG_warning << "Removed DIN SPEC 70121 from the list of supported protocols as AC is enabled";
         }
-        if (controller) {
-            controller->update_session_protocol_config({offered, fake_dc_requested});
-        }
+        // The energy transfer modes are updated during every session setup.
+        update_controller_protocol_config();
         return;
     }
 
@@ -2050,9 +2083,7 @@ void ISO15118_chargerImpl::apply_supported_protocols() {
                        "charger offers AC energy transfer. Every SupportedAppProtocol handshake will fail";
     }
     setup_config.supported_protocols = offered;
-    if (controller) {
-        controller->update_session_protocol_config({offered, fake_dc_requested});
-    }
+    update_controller_protocol_config();
 }
 
 void ISO15118_chargerImpl::handle_update_energy_transfer_modes(

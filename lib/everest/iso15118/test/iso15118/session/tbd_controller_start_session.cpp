@@ -615,7 +615,7 @@ SCENARIO("session protocol configuration is applied together before SAP negotiat
     callbacks.signal = [](auto) {};
 
     auto controller = make_controller(false, callbacks);
-    controller.update_session_protocol_config({{iso15118::ProtocolId::ISO15118_20}, true});
+    controller.update_session_protocol_config({{iso15118::ProtocolId::ISO15118_20}, true, false});
 
     auto fds = make_nonblocking_socketpair();
     const auto result = run_start_session_round_trip(controller, fds, iso15118::v2gtp::PayloadType::SAP, sap_req,
