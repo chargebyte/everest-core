@@ -3,7 +3,7 @@ asyncapi: 3.0.0
 id: 'pionix:de:everest:evse_manager_consumer_API'
 info:
   title: 'EVerest API definition for the use of the EVSE manager'
-  version: 1.2.0
+  version: 1.3.0
   description: >-
     API to allow EVerest API clients to use the EvseManager module.
 
@@ -86,6 +86,26 @@ channels:
     messages:
       receive_reply_reinit_charging_session:
         $ref: '#/components/messages/receive_reply_reinit_charging_session'
+  send_request_set_ac_charging_session_configuration:
+    address: 'm2e/set_ac_charging_session_configuration'
+    messages:
+      send_request_set_ac_charging_session_configuration:
+        $ref: '#/components/messages/send_request_set_ac_charging_session_configuration'
+  receive_reply_set_ac_charging_session_configuration:
+    address: null
+    messages:
+      receive_reply_set_ac_charging_session_configuration:
+        $ref: '#/components/messages/receive_reply_set_ac_charging_session_configuration'
+  send_request_remove_ac_charging_session_configuration:
+    address: 'm2e/remove_ac_charging_session_configuration'
+    messages:
+      send_request_remove_ac_charging_session_configuration:
+        $ref: '#/components/messages/send_request_remove_ac_charging_session_configuration'
+  receive_reply_remove_ac_charging_session_configuration:
+    address: null
+    messages:
+      receive_reply_remove_ac_charging_session_configuration:
+        $ref: '#/components/messages/receive_reply_remove_ac_charging_session_configuration'
   send_request_force_unlock:
     address: 'm2e/force_unlock'
     messages:
@@ -528,6 +548,38 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/receive_reply_reinit_charging_session'
+  send_request_set_ac_charging_session_configuration:
+    title: 'Set AC charging session configuration'
+    action: send
+    channel:
+      $ref: '#/channels/send_request_set_ac_charging_session_configuration'
+    description: 'Direction: Module to EVerest'
+    reply:
+      address:
+        location: "$message.header#/replyTo"
+      channel:
+        $ref: '#/channels/receive_reply_set_ac_charging_session_configuration'
+  receive_reply_set_ac_charging_session_configuration:
+    title: 'Reply'
+    action: receive
+    channel:
+      $ref: '#/channels/receive_reply_set_ac_charging_session_configuration'
+  send_request_remove_ac_charging_session_configuration:
+    title: 'Remove a MAC-specific AC session configuration'
+    action: send
+    channel:
+      $ref: '#/channels/send_request_remove_ac_charging_session_configuration'
+    description: 'Direction: Module to EVerest'
+    reply:
+      address:
+        location: "$message.header#/replyTo"
+      channel:
+        $ref: '#/channels/receive_reply_remove_ac_charging_session_configuration'
+  receive_reply_remove_ac_charging_session_configuration:
+    title: 'Reply'
+    action: receive
+    channel:
+      $ref: '#/channels/receive_reply_remove_ac_charging_session_configuration'
   send_request_force_unlock:
     title: 'Send request to force unlock'
     action: send
@@ -1254,6 +1306,88 @@ components:
       name: receive_reply_reinit_charging_session
       title: 'Reply to charging session reinitialization request'
       summary: 'True if the reinitialization sequence was accepted.'
+      contentType: application/json
+      payload:
+        type: boolean
+    send_request_set_ac_charging_session_configuration:
+      name: send_request_set_ac_charging_session_configuration
+      title: 'Set AC charging session configuration'
+      summary: >-
+        Set the default AC session policy or add/update a policy for the supplied MAC address or OUI prefixes.
+        The configuration takes effect when the next session policy is selected.
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - payload
+        properties:
+          headers:
+            type: object
+            properties:
+              replyTo:
+                type: string
+                minLength: 1
+                description: >-
+                  Address to send the response to. Omit it to discard the response. An invalid address rejects
+                  the request.
+          payload:
+            $ref: '#/components/schemas/ACChargingSessionConfiguration'
+      examples:
+        - payload:
+            headers:
+              replyTo: everest_api/1/{interface_type}/{module_id}/e2m/{operation_name}/{uuid}
+            payload:
+              allow_isod20: true
+              allow_isod2: true
+              ac_with_soc: true
+              reinit_configuration:
+                state_transition: CPStateF
+                duration: 1000
+              phase_switch_configuration:
+                reinit_configuration:
+                  state_transition: CPStateX1
+                  duration: 1000
+              mac_filter:
+                - 'AA:BB:CC'
+    receive_reply_set_ac_charging_session_configuration:
+      name: receive_reply_set_ac_charging_session_configuration
+      title: 'Reply to AC charging session configuration request'
+      summary: 'True if the configuration was accepted.'
+      contentType: application/json
+      payload:
+        type: boolean
+    send_request_remove_ac_charging_session_configuration:
+      name: send_request_remove_ac_charging_session_configuration
+      title: 'Remove a MAC-specific AC session configuration'
+      summary: >-
+        Remove the policy associated with one complete MAC address or OUI prefix. The default policy cannot be removed.
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - payload
+        properties:
+          headers:
+            type: object
+            properties:
+              replyTo:
+                type: string
+                minLength: 1
+                description: >-
+                  Address to send the response to. Omit it to discard the response. An invalid address rejects
+                  the request.
+          payload:
+            type: string
+            description: Full MAC address or three-octet OUI prefix to remove.
+      examples:
+        - payload:
+            headers:
+              replyTo: everest_api/1/{interface_type}/{module_id}/e2m/{operation_name}/{uuid}
+            payload: 'AA:BB:CC'
+    receive_reply_remove_ac_charging_session_configuration:
+      name: receive_reply_remove_ac_charging_session_configuration
+      title: 'Reply to MAC-specific AC configuration removal request'
+      summary: 'True if a matching rule was removed.'
       contentType: application/json
       payload:
         type: boolean
@@ -2911,6 +3045,40 @@ components:
           minimum: 100
           maximum: 2147483647
           description: Duration of the state transition in milliseconds.
+    ACChargingSessionConfiguration:
+      description: >-
+        Runtime AC protocol, Fake-DC, reinitialization, phase-switch, and per-vehicle configuration.
+      type: object
+      additionalProperties: false
+      required:
+        - allow_isod20
+        - allow_isod2
+        - ac_with_soc
+      properties:
+        allow_isod20:
+          type: boolean
+          description: Offer ISO 15118-20 during AC charging.
+        allow_isod2:
+          type: boolean
+          description: Offer ISO 15118-2 during AC charging or Fake DC.
+        ac_with_soc:
+          type: boolean
+          description: Enable DIN/ISO 15118-2 Fake-DC SoC retrieval before returning to Basic AC.
+        reinit_configuration:
+          $ref: '#/components/schemas/ReinitConfiguration'
+        phase_switch_configuration:
+          type: object
+          additionalProperties: false
+          required:
+            - reinit_configuration
+          properties:
+            reinit_configuration:
+              $ref: '#/components/schemas/ReinitConfiguration'
+        mac_filter:
+          type: array
+          items:
+            type: string
+          description: Full EV MAC addresses or three-octet OUI prefixes for this policy.
     StopTransactionRequest:
       description: >-
         Request for a stop transaction containing the reason and an optional

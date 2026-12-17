@@ -102,6 +102,8 @@ private:
     void generate_api_cmd_resume_charging();
     void generate_api_cmd_stop_transaction();
     void generate_api_cmd_reinit_charging_session();
+    void generate_api_cmd_set_ac_charging_session_configuration();
+    void generate_api_cmd_remove_ac_charging_session_configuration();
     void generate_api_cmd_force_unlock();
     void generate_api_cmd_random_delay_enable();
     void generate_api_cmd_random_delay_disable();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright Pionix GmbH and Contributors to EVerest
 #include "evse_manager_consumer_API.hpp"
+#include "ac_session_configuration_request.hpp"
 #include "reinit_request.hpp"
 
 #include <everest_api_types/auth/wrapper.hpp>
@@ -99,6 +100,8 @@ void evse_manager_consumer_API::ready() {
     generate_api_cmd_resume_charging();
     generate_api_cmd_stop_transaction();
     generate_api_cmd_reinit_charging_session();
+    generate_api_cmd_set_ac_charging_session_configuration();
+    generate_api_cmd_remove_ac_charging_session_configuration();
     generate_api_cmd_force_unlock();
     generate_api_cmd_random_delay_enable();
     generate_api_cmd_random_delay_disable();
@@ -204,6 +207,37 @@ void evse_manager_consumer_API::generate_api_cmd_reinit_charging_session() {
             return false;
         }
         mqtt_v.publish_reply(reply_to, r_evse_manager->call_reinit_charging_session(*configuration));
+        return true;
+    });
+}
+
+void evse_manager_consumer_API::generate_api_cmd_set_ac_charging_session_configuration() {
+    helper.subscribe_api_topic("set_ac_charging_session_configuration", [this](std::string const& data) {
+        std::optional<std::string> reply_to;
+        nlohmann::json payload;
+        if (!deserialize_request(data, reply_to, payload)) {
+            return false;
+        }
+        const auto configuration = parse_ac_session_configuration_request(payload);
+        if (!configuration) {
+            mqtt_v.publish_reply(reply_to, false);
+            return true;
+        }
+        const auto accepted = r_evse_manager->call_set_ac_charging_session_configuration(*configuration);
+        mqtt_v.publish_reply(reply_to, accepted);
+        return true;
+    });
+}
+
+void evse_manager_consumer_API::generate_api_cmd_remove_ac_charging_session_configuration() {
+    helper.subscribe_api_topic("remove_ac_charging_session_configuration", [this](std::string const& data) {
+        std::optional<std::string> reply_to;
+        std::string mac_filter;
+        if (!deserialize_request(data, reply_to, mac_filter)) {
+            return false;
+        }
+        const auto removed = r_evse_manager->call_remove_ac_charging_session_configuration(mac_filter);
+        mqtt_v.publish_reply(reply_to, removed);
         return true;
     });
 }
