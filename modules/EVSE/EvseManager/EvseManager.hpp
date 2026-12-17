@@ -426,6 +426,7 @@ private:
     types::power_supply_DC::Capabilities apply_external_derating(types::power_supply_DC::Capabilities caps);
     void push_powersupply_capabilities_to_hlc();
     bool apply_ac_session_configuration(const std::string& ev_mac, bool reinit_ready = false);
+    void reset_ac_session_state_on_unplug();
 
     Everest::timed_mutex_traceable power_mutex;
     types::powermeter::Powermeter latest_powermeter_data_billing;

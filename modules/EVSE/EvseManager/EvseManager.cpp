@@ -1359,21 +1359,10 @@ void EvseManager::ready() {
 
             bsp->signal_event.connect([this](const CPEvent event) {
                 if (event == CPEvent::CarUnplugged) {
-                    {
-                        std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
-                        std::lock_guard<std::mutex> mac_lock(ac_session_configuration_mutex);
-                        ++dlink_ready_generation;
-                        current_ev_mac.clear();
-                    }
-                    dlink_ready_condition.notify_all();
+                    reset_ac_session_state_on_unplug();
                     const auto default_policy = ac_session_configuration_store->get_default();
                     {
-                        std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
-                        active_ac_session_configuration = default_policy.configuration;
-                    }
-                    {
                         std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
-                        hlc_protocol_selection_pending = false;
                         fake_dc_attempt.reset_for_new_plug();
                         basic_ac_fallback_latched = false;
                         mac_only_hlc_attempt_active = false;
@@ -1485,21 +1474,8 @@ void EvseManager::ready() {
             ev_plugged_in = true;
         } else if (event == CPEvent::CarUnplugged) {
             ev_plugged_in = false;
-            {
-                std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
-                std::lock_guard<std::mutex> lock(ac_session_configuration_mutex);
-                ++dlink_ready_generation;
-                current_ev_mac.clear();
-            }
-            dlink_ready_condition.notify_all();
-            const auto default_policy = ac_session_configuration_store->get_default();
-            {
-                std::lock_guard<std::mutex> lock(active_ac_session_configuration_mutex);
-                active_ac_session_configuration = default_policy.configuration;
-            }
-            {
-                std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
-                hlc_protocol_selection_pending = false;
+            if (config.charge_mode != "AC" or not hlc_enabled) {
+                reset_ac_session_state_on_unplug();
             }
             charger->update_runtime_session_configuration(
                 get_charger_setup_config(Charger::ChargeMode::AC, false, false));
@@ -2223,6 +2199,26 @@ void EvseManager::handle_dlink_ready(bool value) {
     if (hlc_enabled) {
         r_hlc[0]->call_dlink_ready(value);
         charger->get_stopwatch().mark("D-LINK_READY");
+    }
+}
+
+void EvseManager::reset_ac_session_state_on_unplug() {
+    {
+        std::lock_guard<std::mutex> dlink_lock(dlink_ready_mutex);
+        std::lock_guard<std::mutex> mac_lock(ac_session_configuration_mutex);
+        ++dlink_ready_generation;
+        current_ev_mac.clear();
+    }
+    dlink_ready_condition.notify_all();
+
+    const auto default_policy = ac_session_configuration_store->get_default();
+    {
+        std::lock_guard<std::mutex> config_lock(active_ac_session_configuration_mutex);
+        active_ac_session_configuration = default_policy.configuration;
+    }
+    {
+        std::lock_guard<std::mutex> lock(fake_dc_mode_mutex);
+        hlc_protocol_selection_pending = false;
     }
 }
 
