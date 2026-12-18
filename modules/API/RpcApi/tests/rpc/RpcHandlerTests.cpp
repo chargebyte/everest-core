@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright chargebyte GmbH and Contributors to EVerest
 
+#include <arpa/inet.h>
 #include <chrono>
 #include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <thread>
+#include <unistd.h>
 
 #include "../data/DataStore.hpp"
 #include "../helpers/Conversions.hpp"
 #include "../helpers/ErrorHandler.hpp"
 #include "../helpers/JsonRpcUtils.hpp"
 #include "../helpers/RequestHandlerDummy.hpp"
-#include "../helpers/WebSocketServerTestAccess.hpp"
 #include "../helpers/WebSocketTestClient.hpp"
 #include "../rpc/RpcHandler.hpp"
 #include "../server/WebsocketServer.hpp"
@@ -18,6 +21,53 @@
 using namespace server;
 using namespace rpc;
 using namespace json_rpc_utils;
+
+namespace {
+int get_available_test_port() {
+    const auto fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return 0;
+    }
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
+        close(fd);
+        return 0;
+    }
+
+    socklen_t address_length = sizeof(address);
+    if (getsockname(fd, reinterpret_cast<sockaddr*>(&address), &address_length) != 0) {
+        close(fd);
+        return 0;
+    }
+
+    const auto port = ntohs(address.sin_port);
+    close(fd);
+    return port;
+}
+
+bool wait_for_listener(int port, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        const auto fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd >= 0) {
+            sockaddr_in address{};
+            address.sin_family = AF_INET;
+            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            address.sin_port = htons(port);
+            const auto connected = connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+            close(fd);
+            if (connected) {
+                return true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+} // namespace
 
 TEST(EvseStateConversionTest, ReinitRemainsVisibleAsASeparateRpcState) {
     types::evse_manager::SessionEvent event;
@@ -47,7 +97,8 @@ protected:
     int test_port = 0;
     void SetUp() override {
         // Start the WebSocket server
-        auto websocket_server = std::make_shared<server::WebSocketServer>(false, 0, "lo");
+        test_port = get_available_test_port();
+        auto websocket_server = std::make_shared<server::WebSocketServer>(false, test_port, "all");
         lws_set_log_level(LLL_ERR | LLL_WARN, NULL);
 
         // Create RpcHandler instance. Move the transport interfaces and request handler to the RpcHandler
@@ -57,8 +108,8 @@ protected:
         m_rpc_handler =
             std::make_unique<RpcHandler>(std::move(transport_interfaces), data_store, std::move(request_handler));
         m_rpc_handler->start_server();
-        test_port = server::WebSocketServerTestAccess::listen_port(*websocket_server);
         ASSERT_GT(test_port, 0);
+        ASSERT_TRUE(wait_for_listener(test_port, std::chrono::seconds(2)));
         initialize_data_store();
     }
 
@@ -77,6 +128,10 @@ protected:
         data_store.everest_version = "2025.1.0";
         // Properly initialize EVSE objects
         data_store.evses.emplace_back(std::make_unique<data::DataStoreEvse>());
+    }
+
+    void initialize_evse_index() {
+        data_store.evses.front()->evseinfo.set_index(1);
     }
 
     void send_req_and_validate_res(WebSocketTestClient& client, const nlohmann::json& request,
@@ -903,6 +958,7 @@ TEST_F(RpcHandlerTest, EvseEnableConnectorReq) {
 
 // Test: Connect to WebSocket server and send EVSE.ReinitChargingSession requests with and without configuration
 TEST_F(RpcHandlerTest, EvseReinitChargingSessionReq) {
+    initialize_evse_index();
     WebSocketTestClient client("localhost", test_port);
     ASSERT_TRUE(client.connect());
     ASSERT_TRUE(client.wait_until_connected(std::chrono::milliseconds(100)));
@@ -970,6 +1026,7 @@ TEST_F(RpcHandlerTest, EvseReinitChargingSessionReq) {
 }
 
 TEST_F(RpcHandlerTest, EvseReinitChargingSessionReqInBatchWithOmittedConfiguration) {
+    initialize_evse_index();
     RequestHandlerDummy::last_reinit_configuration = {};
     WebSocketTestClient client("localhost", test_port);
     ASSERT_TRUE(client.connect());
