@@ -38,6 +38,8 @@ cc_test(
     srcs = [
         # Test sources
         "tests/BspCapabilitiesStoreTest.cpp",
+        "tests/DcCompatibilityTest.cpp",
+        "tests/DcSessionLimitsTest.cpp",
         "tests/EventQueueTest.cpp",
         "tests/ErrorHandlingTest.cpp",
         "tests/IECStateMachineTest.cpp",
@@ -53,6 +55,7 @@ cc_test(
         "ErrorHandling.cpp",
         "IECStateMachine.cpp",
         "backtrace.cpp",
+        "dc_setpoint.cpp",
         "cable_check/PowerSupplyMeasurementWaiter.cpp",
         "over_voltage/OverVoltageMonitor.cpp",
         "voltage_plausibility/VoltagePlausibilityMonitor.cpp",
