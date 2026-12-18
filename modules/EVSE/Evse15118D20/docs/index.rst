@@ -520,3 +520,23 @@ to 0 kW before asking ([V2G20-2115]); EvseManager does that before it requests t
 pause.
 
 .. mermaid:: d20-state-machine.mmd
+
+DC compatibility checks
+-----------------------
+
+For ISO 15118-20 DC ChargeParameterDiscovery, the library sends the EV's
+protocol, selected service and requested limits to EvseManager through the
+``dc_compatibility_check`` variable. EvseManager checks its last successfully
+published power-supply capability snapshot and replies through
+``dc_compatibility_check_response``. The request ID correlates the asynchronous
+response with that protocol session. No EVSE limits are included in the
+request.
+
+The protocol state waits at most 1000 ms for the response. A missing, invalid,
+or late result fails the request; late responses are ignored. The library
+conservatively encodes accepted maximum limits and merges them into the
+configured charge limits while preserving discharge and ramp limits. It
+publishes ``dc_compatibility_applied`` with the request ID and applied bounds
+after the ChargeParameterDiscovery response is written to the transport. The
+adjusted maximum limits variable is also published at that point. Proposed
+limits are not applied before the response is written.

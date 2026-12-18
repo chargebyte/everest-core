@@ -2,6 +2,7 @@
 // Copyright Pionix GmbH and Contributors to EVerest
 #pragma once
 
+#include <cmath>
 #include <optional>
 
 #include <iso15118/message/common_types.hpp>
@@ -26,6 +27,41 @@ struct DcTransferLimits {
     Limit<message_20::datatypes::RationalNumber> voltage;
     std::optional<message_20::datatypes::RationalNumber> power_ramp_limit;
 };
+
+inline void apply_dc_limits_bounds(const DcTransferLimits& bounds, DcTransferLimits& candidate) {
+    const auto apply_range_bounds = [](const Limit<dt::RationalNumber>& bounds, Limit<dt::RationalNumber>& runtime) {
+        if (dt::from_RationalNumber(runtime.max) > dt::from_RationalNumber(bounds.max)) {
+            runtime.max = bounds.max;
+        }
+        if (dt::from_RationalNumber(runtime.min) < dt::from_RationalNumber(bounds.min)) {
+            runtime.min = bounds.min;
+        }
+        if (dt::from_RationalNumber(runtime.min) > dt::from_RationalNumber(runtime.max)) {
+            runtime.min = runtime.max;
+        }
+    };
+
+    const auto apply_discharge_range_bounds = [](const Limit<dt::RationalNumber>& bounds,
+                                                 Limit<dt::RationalNumber>& runtime) {
+        if (std::fabs(dt::from_RationalNumber(runtime.max)) > std::fabs(dt::from_RationalNumber(bounds.max))) {
+            runtime.max = bounds.max;
+        }
+        if (std::fabs(dt::from_RationalNumber(runtime.min)) < std::fabs(dt::from_RationalNumber(bounds.min))) {
+            runtime.min = bounds.min;
+        }
+        if (std::fabs(dt::from_RationalNumber(runtime.min)) > std::fabs(dt::from_RationalNumber(runtime.max))) {
+            runtime.min = runtime.max;
+        }
+    };
+
+    apply_range_bounds(bounds.voltage, candidate.voltage);
+    apply_range_bounds(bounds.charge_limits.current, candidate.charge_limits.current);
+    apply_range_bounds(bounds.charge_limits.power, candidate.charge_limits.power);
+    if (bounds.discharge_limits.has_value() and candidate.discharge_limits.has_value()) {
+        apply_discharge_range_bounds(bounds.discharge_limits->current, candidate.discharge_limits->current);
+        apply_discharge_range_bounds(bounds.discharge_limits->power, candidate.discharge_limits->power);
+    }
+}
 
 struct AcTransferLimits {
     Limit<dt::RationalNumber> charge_power;

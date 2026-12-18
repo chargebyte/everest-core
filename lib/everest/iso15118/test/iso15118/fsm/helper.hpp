@@ -7,6 +7,7 @@
 #include <array>
 #include <iostream>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <everest/util/fsm/fsm.hpp>
@@ -56,8 +57,8 @@ inline session::EvseSetupConfig create_default_evse_setup() {
 class FsmStateHelper {
 public:
     FsmStateHelper(const session::SessionConfig& config, std::optional<d20::PauseContext>& pause_ctx_,
-                   const session::feedback::Callbacks& callbacks) :
-        ctx(callbacks, config, pause_ctx_, active_control_event, msg_exch, timeouts) {
+                   const session::feedback::Callbacks& callbacks, d20::Timeouts::Clock now = get_current_time_point) :
+        timeouts(std::move(now)), ctx(callbacks, config, pause_ctx_, active_control_event, msg_exch, timeouts) {
 
         io::set_logging_callback([](LogLevel level, std::string message) {
             printf("log(%d): %s\n", static_cast<int>(level), message.c_str());

@@ -57,4 +57,12 @@ std::vector<TimeoutType> Timeouts::check() const {
     return result;
 }
 
+std::optional<TimePoint> Timeouts::get_timeout_point(TimeoutType type) const {
+    const auto& timeout = timeouts.at(to_underlying_value(type));
+    if (timeout.has_value()) {
+        return timeout->get_timeout_point();
+    }
+    return std::nullopt;
+}
+
 } // namespace iso15118::d20
