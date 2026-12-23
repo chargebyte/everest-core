@@ -3,8 +3,13 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
+#include <string>
+#include <utility>
 
+#include <generated/types/iso15118.hpp>
 #include <generated/types/power_supply_DC.hpp>
 
 namespace module {
@@ -36,5 +41,57 @@ double dc_export_setpoint_current(double current, double ev_target_current, doub
 double dc_import_setpoint_current(double current, double ev_target_current, double evse_max_current,
                                   const types::power_supply_DC::Capabilities& caps,
                                   const types::power_supply_DC::Capabilities& hlc_caps);
+
+types::iso15118::DcCompatibilityResult
+check_dc_charge_parameters(types::iso15118::SupportedAppProtocol protocol, types::iso15118::ServiceCategory service,
+                           const types::iso15118::DcEvMaximumLimits& ev_limits,
+                           const types::iso15118::DcEvseMaximumLimits& maximum_limits,
+                           const types::iso15118::DcEvseMinimumLimits& minimum_limits);
+
+std::optional<std::pair<types::iso15118::DcEvseMaximumLimits, types::iso15118::DcEvseMinimumLimits>>
+get_dc_charge_limits(const types::power_supply_DC::Capabilities& capabilities);
+
+class DcSessionLimits {
+public:
+    void set_ev_maximum_charge_power(float power) {
+        if (std::isfinite(power) and power > 0.0f) {
+            m_ev_maximum_charge_power_W = power;
+        }
+    }
+
+    void begin_compatibility_request(std::string request_id) {
+        m_expected_compatibility_request_id = std::move(request_id);
+        m_hlc_adjusted_maximum_charge_power_W.reset();
+    }
+
+    void set_hlc_adjusted_maximum_charge_power(const std::string& request_id, float power) {
+        if (not m_expected_compatibility_request_id.has_value() or
+            m_expected_compatibility_request_id.value() != request_id) {
+            return;
+        }
+        if (std::isfinite(power) and power > 0.0f) {
+            m_hlc_adjusted_maximum_charge_power_W = std::fabs(power);
+        }
+        m_expected_compatibility_request_id.reset();
+    }
+
+    std::optional<float> maximum_charge_power() const {
+        if (m_ev_maximum_charge_power_W and m_hlc_adjusted_maximum_charge_power_W) {
+            return std::min(*m_ev_maximum_charge_power_W, *m_hlc_adjusted_maximum_charge_power_W);
+        }
+        return m_ev_maximum_charge_power_W ? m_ev_maximum_charge_power_W : m_hlc_adjusted_maximum_charge_power_W;
+    }
+
+    void reset() {
+        m_ev_maximum_charge_power_W.reset();
+        m_hlc_adjusted_maximum_charge_power_W.reset();
+        m_expected_compatibility_request_id.reset();
+    }
+
+private:
+    std::optional<float> m_ev_maximum_charge_power_W;
+    std::optional<float> m_hlc_adjusted_maximum_charge_power_W;
+    std::optional<std::string> m_expected_compatibility_request_id;
+};
 
 } // namespace module

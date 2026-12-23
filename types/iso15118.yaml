@@ -259,7 +259,7 @@ types:
         description: Maximum power the EVSE can deliver in W
         type: number
         minimum: -1000000
-        maximum: 1000000
+        maximum: 1000000000
       evse_maximum_voltage_limit:
         description: Maximum voltage the EVSE can deliver in V
         type: number
@@ -274,7 +274,7 @@ types:
         description: Maximum discharge power the EVSE can deliver in W
         type: number
         minimum: 0
-        maximum: 1000000
+        maximum: 1000000000
   DcEvseMinimumLimits:
     description: Minimum Values the EVSE can deliver
     type: object
@@ -298,7 +298,7 @@ types:
         description: Minimum power the EVSE can deliver with the expected accuracy in W
         type: number
         minimum: 0
-        maximum: 1000000
+        maximum: 1000000000
       evse_minimum_discharge_current_limit:
         description: Minimum discharge current the EVSE can deliver in A
         type: number
@@ -308,7 +308,7 @@ types:
         description: Minimum discharge power the EVSE can deliver in W
         type: number
         minimum: 0
-        maximum: 1000000
+        maximum: 1000000000
   SetupPhysicalValues:
     description: >-
       Initial physical values for setup a AC or DC charging session
@@ -410,12 +410,86 @@ types:
         description: Maximum power supported and allowed by the EV in W (optional)
         type: number
         minimum: -2
-        maximum: 350000
+        maximum: 1000000000
       dc_ev_maximum_voltage_limit:
         description: Maximum voltage supported and allowed by the EV in V
         type: number
         minimum: -2
         maximum: 1500
+  DcCompatibilityStatus:
+    description: Outcome of the DC charge parameter compatibility calculation
+    type: string
+    enum:
+      - Accepted
+      - Rejected
+      - Unavailable
+  DcCompatibilityResult:
+    description: Result of the DC compatibility calculation with the exact EVSE limits used
+    type: object
+    additionalProperties: false
+    required:
+      - status
+    properties:
+      status:
+        type: string
+        $ref: /iso15118#/DcCompatibilityStatus
+      maximum_limits:
+        type: object
+        $ref: /iso15118#/DcEvseMaximumLimits
+      minimum_limits:
+        type: object
+        $ref: /iso15118#/DcEvseMinimumLimits
+  DcCompatibilityRequest:
+    description: EV limits and selected protocol/service requiring an EVSE compatibility check
+    type: object
+    additionalProperties: false
+    required:
+      - request_id
+      - protocol
+      - service
+      - ev_limits
+    properties:
+      request_id:
+        type: string
+      protocol:
+        type: string
+        $ref: /iso15118#/SupportedAppProtocol
+      service:
+        type: string
+        $ref: /iso15118#/ServiceCategory
+      ev_limits:
+        type: object
+        $ref: /iso15118#/DcEvMaximumLimits
+  DcCompatibilityResponse:
+    description: Correlated result of a DC compatibility check
+    type: object
+    additionalProperties: false
+    required:
+      - request_id
+      - result
+    properties:
+      request_id:
+        type: string
+      result:
+        type: object
+        $ref: /iso15118#/DcCompatibilityResult
+  DcCompatibilityApplied:
+    description: Correlated limits from a compatibility response written to the transport
+    type: object
+    additionalProperties: false
+    required:
+      - request_id
+      - maximum_limits
+      - minimum_limits
+    properties:
+      request_id:
+        type: string
+      maximum_limits:
+        type: object
+        $ref: /iso15118#/DcEvseMaximumLimits
+      minimum_limits:
+        type: object
+        $ref: /iso15118#/DcEvseMinimumLimits
   DcEvRemainingTime:
     description: Estimated or calculated time until bulk and full charge is complete
     type: object

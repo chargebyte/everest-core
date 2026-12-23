@@ -22,6 +22,8 @@ target_sources(${TEST_TARGET_NAME} PRIVATE
     EventQueueTest.cpp
     ErrorHandlingTest.cpp
     DcSetpointTest.cpp
+    DcCompatibilityTest.cpp
+    DcSessionLimitsTest.cpp
     IECStateMachineTest.cpp
     PpAmpacityForwarderTest.cpp
     OverVoltageMonitorTest.cpp
