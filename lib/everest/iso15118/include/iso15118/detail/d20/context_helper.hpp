@@ -29,6 +29,6 @@ void setup_header(message_20::Header&, const Session&);
 // secp521_EncryptedPrivateKeyType are fixed-length, so the placeholders carry the full size.
 void set_certificate_installation_placeholders(message_20::CertificateInstallationResponse&);
 
-void send_sequence_error(const message_20::Type, d20::Context&);
+bool send_sequence_error(const message_20::Type, d20::Context&);
 
 } // namespace iso15118::d20

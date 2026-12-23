@@ -93,8 +93,9 @@ void set_certificate_installation_placeholders(message_20::CertificateInstallati
 }
 
 // Todo(sl): Not happy at all. Need refactoring. Only ctx.respond and Session is needed. Not the whole Context.
-void send_sequence_error(const message_20::Type req_type, d20::Context& ctx) {
+bool send_sequence_error(const message_20::Type req_type, d20::Context& ctx) {
     ctx.feedback.request_out_of_sequence();
+    bool response_staged{true};
 
     if (req_type == message_20::Type::SessionSetupReq) {
         const auto res = handle_sequence_error<message_20::SessionSetupResponse>(ctx.session);
@@ -158,11 +159,13 @@ void send_sequence_error(const message_20::Type req_type, d20::Context& ctx) {
         ctx.respond(res);
     } else {
         logf_warning("Unknown code type id: %d ", req_type);
+        response_staged = false;
     }
 
     // Session ends with a FAILED response: oscillator off without delay + SECC-side TCP close
     // ([V2G-DC-942]/[V2G-DC-940] semantics), reported once the response hit the wire.
     ctx.session_stop_res_pending = session::feedback::SessionStopAction::FailedTermination;
+    return response_staged;
 }
 
 } // namespace iso15118::d20

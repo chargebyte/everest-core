@@ -83,6 +83,7 @@ void D20SeccEngine::on_control_event(const d20::ControlEvent& event) {
         if (auto response = ctx.get_response<message_20::DC_ChargeParameterDiscoveryResponse>()) {
             d20::set_response_code(*response, message_20::datatypes::ResponseCode::FAILED);
             ctx.respond(*response);
+            ctx.feedback.response_code(message_20::datatypes::ResponseCode::FAILED);
         }
         ctx.dc_compatibility_applied_after_write.reset();
         ctx.session_stopped = true;
@@ -135,6 +136,7 @@ void D20SeccEngine::on_response_sent(message_20::Type response_type) {
     }
     auto applied = std::move(ctx.dc_compatibility_applied_after_write.value());
     ctx.dc_compatibility_applied_after_write.reset();
+    ctx.feedback.response_code(applied.response_code);
     auto runtime_limits = ctx.session_config.dc_limits;
     d20::apply_dc_limits_bounds(applied.limits, runtime_limits);
     ctx.session_config.dc_limits = runtime_limits;

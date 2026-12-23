@@ -567,5 +567,11 @@ vars:
       The EV termination code as described in ISO15118-20.
     type: object
     $ref: /iso15118#/EvTermination
+  response_code:
+    description: >-
+      The most recently reported protocol response code. This is not a transport delivery confirmation; successful
+      asynchronous DC compatibility responses are reported after they are written to the transport.
+    type: string
+    $ref: /iso15118#/ResponseCode
 errors:
   - reference: /errors/generic

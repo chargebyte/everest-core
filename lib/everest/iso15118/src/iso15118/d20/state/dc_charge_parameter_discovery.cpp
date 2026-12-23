@@ -130,6 +130,7 @@ Result DC_ChargeParameterDiscovery::fail(dt::ResponseCode code) {
         handle_request(m_pending_compatibility->request, m_ctx.session, m_pending_compatibility->base_limits);
     set_response_code(response, code);
     m_ctx.respond(response);
+    m_ctx.feedback.response_code(response.response_code);
     m_ctx.clear_timeout(d20::TimeoutType::DC_COMPATIBILITY);
     m_pending_compatibility.reset();
     m_ctx.session_stopped = true;
@@ -231,13 +232,16 @@ Result DC_ChargeParameterDiscovery::feed(Event ev) {
             const auto response = handle_request(*req, m_ctx.session);
             m_ctx.respond(response);
             mark_session_stop_response(m_ctx, *req, response);
+            m_ctx.feedback.response_code(response.response_code);
             m_ctx.clear_timeout(d20::TimeoutType::DC_COMPATIBILITY);
             m_pending_compatibility.reset();
             m_ctx.session_stopped = true;
             return {};
         }
         const auto type = variant->get_type();
-        send_sequence_error(type, m_ctx);
+        if (send_sequence_error(type, m_ctx)) {
+            m_ctx.feedback.response_code(dt::ResponseCode::FAILED_SequenceError);
+        }
         m_ctx.clear_timeout(d20::TimeoutType::DC_COMPATIBILITY);
         m_pending_compatibility.reset();
         m_ctx.session_stopped = true;
@@ -269,6 +273,7 @@ Result DC_ChargeParameterDiscovery::feed(Event ev) {
         if (res.response_code >= dt::ResponseCode::FAILED) {
             m_ctx.respond(res);
             m_ctx.session_stopped = true;
+            m_ctx.feedback.response_code(res.response_code);
             return {};
         }
         if (std::holds_alternative<DC_ModeReq>(req->transfer_mode)) {
@@ -292,6 +297,7 @@ Result DC_ChargeParameterDiscovery::feed(Event ev) {
         m_ctx.respond(res);
         mark_session_stop_response(m_ctx, *req, res);
         m_ctx.session_stopped = true;
+        m_ctx.feedback.response_code(res.response_code);
 
         return {};
     } else {
@@ -300,7 +306,9 @@ Result DC_ChargeParameterDiscovery::feed(Event ev) {
 
         // Sequence Error
         const message_20::Type req_type = variant->get_type();
-        send_sequence_error(req_type, m_ctx);
+        if (send_sequence_error(req_type, m_ctx)) {
+            m_ctx.feedback.response_code(dt::ResponseCode::FAILED_SequenceError);
+        }
 
         return {};
     }

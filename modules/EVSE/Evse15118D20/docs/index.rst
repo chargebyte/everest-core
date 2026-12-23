@@ -540,3 +540,13 @@ publishes ``dc_compatibility_applied`` with the request ID and applied bounds
 after the ChargeParameterDiscovery response is written to the transport. The
 adjusted maximum limits variable is also published at that point. Proposed
 limits are not applied before the response is written.
+
+Response code feedback
+----------------------
+
+Most protocol states publish ``response_code`` when they stage a response; this does
+not confirm that the transport delivered it. Some inherited sequence-error paths may
+report an error attempt even when no response is staged. For an accepted asynchronous
+DC compatibility check, the response code is published only after the response is
+written to the transport; if the staged response is changed to failure first, the
+failure code is published.
