@@ -450,6 +450,14 @@ support treats a C exit under a standing permissive as an emergency shutdown
 (CC.4.3). The ISO 15118-2 and DIN 70121 engines hold their PowerDeliveryRes the same
 way, for at most 3 s and 1.4 s. An emergency shutdown reported meanwhile answers the
 held response FAILED at once.
+``Error_ErrorShutdown`` uses this same termination path in ISO 15118-2 and DIN 70121.
+
+For ISO 15118-20, ``Error_ErrorShutdown`` keeps the HLC session available long enough
+to report the failure: the next generated response is sent with at least ``FAILED``,
+preserving a more specific failure code. If a successful DC
+ChargeParameterDiscovery response is waiting for transport, it is changed to ``FAILED``
+and its proposed limits are discarded. ``Error_EmergencyShutdown`` aborts the session
+immediately.
 
 Welding detection
 -----------------

@@ -442,6 +442,19 @@ template <typename Messages> struct Pre20Session : SessionFixture {
 };
 } // namespace
 
+TEMPLATE_TEST_CASE("Error_ErrorShutdown fails the next ISO 15118-2 or DIN response", "", Iso2Messages, DinMessages) {
+    Pre20Session<TestType> fixture{true};
+    fixture.session->push_control_event(iso15118::d20::EvseError{iso15118::d20::EvseErrorCode::ErrorShutdown});
+
+    typename TestType::DiscoveryRequest discovery{};
+    discovery.header.session_id = fixture.session_id;
+    fixture.queue(discovery);
+    fixture.poll_response();
+
+    const auto response = fixture.template response<typename TestType::DiscoveryResponse>();
+    REQUIRE(response.response_code == decltype(response.response_code)::FAILED);
+}
+
 TEST_CASE_METHOD(SessionFixture, "ISO 15118-20 opt-in paces only consecutive responses of the same type") {
     auto session = make_session(make_eim_session_config(), true, true);
     const auto session_id = start_session(*session, *conn);
@@ -988,28 +1001,31 @@ TEST_CASE_METHOD(SessionFixture, "ISO 15118-20 sends staged compatibility CPD be
 
 TEST_CASE_METHOD(SessionFixture,
                  "ISO 15118-20 emergency shutdown invalidates accepted compatibility in either queue order") {
-    for (const bool accepted_first : {false, true}) {
-        AsyncDcCompatibilitySession active;
-        iso15118::d20::DcCompatibilityLimits limits;
-        limits.maximum_current = 125.0;
-        limits.maximum_power = 50000.0;
-        limits.maximum_voltage = 450.0;
-        const iso15118::d20::DcCompatibilityResponse accepted{active.compatibility_request->request_id,
-                                                              iso15118::d20::DcCompatibilityStatus::Accepted, limits};
-        const iso15118::d20::EvseError emergency{iso15118::d20::EvseErrorCode::EmergencyShutdown};
-        if (accepted_first) {
-            active.session->push_control_event(accepted);
-            active.session->push_control_event(emergency);
-        } else {
-            active.session->push_control_event(emergency);
-            active.session->push_control_event(accepted);
-        }
+    for (const auto shutdown_code :
+         {iso15118::d20::EvseErrorCode::EmergencyShutdown, iso15118::d20::EvseErrorCode::ErrorShutdown}) {
+        for (const bool accepted_first : {false, true}) {
+            AsyncDcCompatibilitySession active;
+            iso15118::d20::DcCompatibilityLimits limits;
+            limits.maximum_current = 125.0;
+            limits.maximum_power = 50000.0;
+            limits.maximum_voltage = 450.0;
+            const iso15118::d20::DcCompatibilityResponse accepted{
+                active.compatibility_request->request_id, iso15118::d20::DcCompatibilityStatus::Accepted, limits};
+            const iso15118::d20::EvseError emergency{shutdown_code};
+            if (accepted_first) {
+                active.session->push_control_event(accepted);
+                active.session->push_control_event(emergency);
+            } else {
+                active.session->push_control_event(emergency);
+                active.session->push_control_event(accepted);
+            }
 
-        active.session->poll();
-        const auto response = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(
-            *active.conn, iso15118::v2gtp::PayloadType::Part20DC);
-        REQUIRE(response.response_code == dt::ResponseCode::FAILED);
-        REQUIRE_FALSE(active.compatibility_applied.has_value());
+            active.session->poll();
+            const auto response = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(
+                *active.conn, iso15118::v2gtp::PayloadType::Part20DC);
+            REQUIRE(response.response_code == dt::ResponseCode::FAILED);
+            REQUIRE_FALSE(active.compatibility_applied.has_value());
+        }
     }
 }
 

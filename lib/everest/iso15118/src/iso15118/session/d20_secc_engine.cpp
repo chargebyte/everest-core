@@ -82,8 +82,7 @@ void D20SeccEngine::on_control_event(const d20::ControlEvent& event) {
         }
         if (auto response = ctx.get_response<message_20::DC_ChargeParameterDiscoveryResponse>()) {
             d20::set_response_code(*response, message_20::datatypes::ResponseCode::FAILED);
-            ctx.respond(*response);
-            ctx.feedback.response_code(message_20::datatypes::ResponseCode::FAILED);
+            ctx.respond_and_publish_response_code(*response);
         }
         ctx.dc_compatibility_applied_after_write.reset();
         ctx.session_stopped = true;
@@ -117,7 +116,11 @@ void D20SeccEngine::on_control_event(const d20::ControlEvent& event) {
         ctx.cache_present_values.emplace(*control_data);
         ctx.welding_detection.observe(*control_data);
     } else if (const auto control_data = ctx.get_control_event<d20::EvseError>()) {
-        if (control_data->code == d20::EvseErrorCode::EmergencyShutdown) {
+        if (control_data->code == d20::EvseErrorCode::ErrorShutdown) {
+            logf_error("EVSE error shutdown reported; failing the next ISO 15118-20 response");
+            ctx.request_forced_failed_response();
+            fail_staged_compatibility();
+        } else if (control_data->code == d20::EvseErrorCode::EmergencyShutdown) {
             logf_error("EVSE emergency shutdown reported; aborting the ISO 15118-20 session");
             ctx.session_stopped = true;
             fail_staged_compatibility();

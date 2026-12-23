@@ -289,7 +289,10 @@ cmds:
         $ref: /powermeter#/Powermeter
 # Error handling
   send_error:
-    description: An error has happened. Send this error to inform the EV.
+    description: >-
+      Report an EVSE error to the EV. Error_ErrorShutdown forces the next generated response to FAILED, preserving
+      a more specific failure code. A successful staged ISO 15118-20 DC ChargeParameterDiscovery response is also
+      changed to FAILED and its proposed limits are discarded. Error_EmergencyShutdown aborts the session.
     arguments:
       error:
         description: The EVSE error enum

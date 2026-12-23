@@ -246,7 +246,8 @@ void DinSeccEngine::on_control_event(const d20::ControlEvent& event) {
     // A persistent status override, not a per-state event, so it lives on the context.
     if (const auto* err = std::get_if<d20::EvseError>(&event)) {
         ctx.set_active_error(err->code);
-        if (err->code == d20::EvseErrorCode::EmergencyShutdown and not ctx.evse().emergency_shutdown) {
+        if ((err->code == d20::EvseErrorCode::EmergencyShutdown or err->code == d20::EvseErrorCode::ErrorShutdown) and
+            not ctx.evse().emergency_shutdown) {
             // [V2G-DC-866]: answer FAILED and terminate with it rather than dropping the TCP connection, which
             // would leave the EV with a transport error and no reason. The physical shutdown does not wait on
             // any of this -- it runs over the control pilot.
