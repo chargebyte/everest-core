@@ -5,7 +5,7 @@
 
 //
 // AUTO GENERATED - MARKED REGIONS WILL BE KEPT
-// template version 3
+// template version 7
 //
 
 #include <generated/interfaces/ISO15118_charger/Implementation.hpp>
@@ -41,6 +41,7 @@ protected:
                                       bool& fake_dc_enabled) override;
     virtual void handle_bpt_setup(types::iso15118::BptSetup& bpt_config) override;
     virtual void handle_set_powersupply_capabilities(types::power_supply_DC::Capabilities& capabilities) override;
+    virtual void handle_dc_compatibility_check_response(types::iso15118::DcCompatibilityResponse& response) override;
     virtual void handle_authorization_response(types::authorization::AuthorizationStatus& authorization_status,
                                                types::authorization::CertificateStatus& certificate_status) override;
     virtual void handle_contactor_closed(bool& status) override;
@@ -80,6 +81,7 @@ private:
 
     virtual void init() override;
     virtual void ready() override;
+    void shutdown() override;
 
     // ev@3370e4dd-95f4-47a9-aaec-ea76f34a66c9:v1
     // insert your private definitions here

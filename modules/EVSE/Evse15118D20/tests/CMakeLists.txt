@@ -14,6 +14,7 @@ target_include_directories(${TEST_TARGET_NAME} PRIVATE
 
 target_sources(${TEST_TARGET_NAME} PRIVATE
     DerSetupTest.cpp
+    DcCompatibilityBridgeTest.cpp
     DerChargingParametersTest.cpp
     DerControlsTest.cpp
     DerRelayTest.cpp
@@ -23,6 +24,7 @@ target_sources(${TEST_TARGET_NAME} PRIVATE
     V2xChargingParametersTest.cpp
     HlcSessionFailedReasonTest.cpp
     ../charger/der_setup.cpp
+    ../charger/dc_compatibility.cpp
     ../charger/der_relay.cpp
     ../charger/der_relay_sae.cpp
     ../charger/grid_event.cpp

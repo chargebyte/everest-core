@@ -69,6 +69,15 @@ cmds:
         description: The required capabilities from the power supply
         type: object
         $ref: /power_supply_DC#/Capabilities
+  dc_compatibility_check_response:
+    description: >-
+      Asynchronous response to a dc_compatibility_check variable request. The request ID
+      correlates the result with the ISO 15118 session that asked for it.
+    arguments:
+      response:
+        description: Correlated result of the compatibility request
+        type: object
+        $ref: /iso15118#/DcCompatibilityResponse
 # Response messages to vars:
   authorization_response:
     description: >-
@@ -458,6 +467,23 @@ vars:
       by the EV
     type: object
     $ref: /iso15118#/DcEvMaximumLimits
+  dc_compatibility_check:
+    description: >-
+      Requests a DC charge parameter compatibility check for the EV limits and selected
+      protocol/service. The response is sent using dc_compatibility_check_response.
+    type: object
+    $ref: /iso15118#/DcCompatibilityRequest
+  dc_evse_adjusted_maximum_limits:
+    description: >-
+      Accepted EVSE maximum DC limits after applying protocol compatibility rules. Published
+      only after the accepted ChargeParameterDiscovery response is written to the transport.
+    type: object
+    $ref: /iso15118#/DcEvseMaximumLimits
+  dc_compatibility_applied:
+    description: >-
+      Correlated EVSE bounds from a compatibility response after its CPD response was written to the transport.
+    type: object
+    $ref: /iso15118#/DcCompatibilityApplied
   dc_ev_remaining_time:
     description: Estimated or calculated time until bulk and full charge is complete
     type: object

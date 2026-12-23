@@ -223,11 +223,32 @@ struct UpdateIsolationStatus {
     IsolationStatus status{IsolationStatus::Invalid};
 };
 
+enum class DcCompatibilityStatus : uint8_t {
+    Accepted,
+    Rejected,
+    Unavailable
+};
+
+struct DcCompatibilityLimits {
+    double maximum_current{0.0};
+    double maximum_power{0.0};
+    double maximum_voltage{0.0};
+    double minimum_current{0.0};
+    double minimum_power{0.0};
+    double minimum_voltage{0.0};
+};
+
+struct DcCompatibilityResponse {
+    std::string request_id;
+    DcCompatibilityStatus status{DcCompatibilityStatus::Unavailable};
+    DcCompatibilityLimits limits{};
+};
+
 using ControlEvent =
     std::variant<CableCheckFinished, PresentVoltageCurrent, MeterInfo, AuthorizationResponse, StopCharging,
                  PauseCharging, DcTransferLimits, AcTransferLimits, UpdateDynamicModeParameters, ClosedContactor,
                  AcTargetPower, AcPresentPower, EnergyServices, SupportedVASs, CertificateResponse, EvseError,
                  CpStateChanged, UpdateAcMaxCurrent, PhysicalValues, NoEnergyPause, UpdateIsolationStatus,
-                 UpdatePowersupplyLimits, DerSaeSetupConfig>;
+                 UpdatePowersupplyLimits, DerSaeSetupConfig, DcCompatibilityResponse>;
 
 } // namespace iso15118::d20

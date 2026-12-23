@@ -65,6 +65,18 @@ struct DcMaximumLimits {
     std::optional<float> power{std::nullopt};
 };
 
+struct DcCompatibilityRequest {
+    std::string request_id;
+    ProtocolId protocol{ProtocolId::ISO15118_20};
+    dt::ServiceCategory service{dt::ServiceCategory::DC};
+    DcMaximumLimits ev_limits;
+};
+
+struct DcCompatibilityApplied {
+    std::string request_id;
+    d20::DcTransferLimits limits;
+};
+
 // ISO 15118-20 has no counterpart -- it reports the state of charge in DisplayParameters.
 struct DcEvStatus {
     bool ready{false};
@@ -166,6 +178,9 @@ struct Callbacks {
     std::function<void(float)> dc_pre_charge_target_voltage;
     std::function<void(const DcChargeLoopReq&)> dc_charge_loop_req;
     std::function<void(const DcMaximumLimits&)> dc_max_limits;
+    std::function<void(const DcCompatibilityRequest&)> dc_compatibility_check;
+    std::function<void(const d20::DcTransferLimits&)> dc_evse_adjusted_limits;
+    std::function<void(const DcCompatibilityApplied&)> dc_compatibility_check_applied;
 
     // Emitted on change only, since the EV repeats it in every DC request.
     std::function<void(const DcEvStatus&)> dc_ev_status;
@@ -219,6 +234,9 @@ public:
     void dc_pre_charge_target_voltage(float) const;
     void dc_charge_loop_req(const feedback::DcChargeLoopReq&) const;
     void dc_max_limits(const feedback::DcMaximumLimits&) const;
+    void dc_compatibility_check(const feedback::DcCompatibilityRequest&) const;
+    void dc_evse_adjusted_limits(const d20::DcTransferLimits&) const;
+    void dc_compatibility_check_applied(const feedback::DcCompatibilityApplied&) const;
     void dc_ev_status(const feedback::DcEvStatus&) const;
     void ev_charge_parameters(const feedback::EvChargeParameters&) const;
     void dc_ev_charge_progress(const feedback::DcEvChargeProgress&) const;

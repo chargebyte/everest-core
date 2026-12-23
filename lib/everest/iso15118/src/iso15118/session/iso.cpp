@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <type_traits>
 
 #include <arpa/inet.h>
 
@@ -424,10 +425,15 @@ TimePoint const& Session::poll() {
             logf_warning("Ignoring V2GTP packet with unknown payload type");
             packet.reset();
             state.new_data = false;
-        } else if (in_sap_phase() and visit_engine([](const auto& e) { return e.has_outgoing(); })) {
-            // The SupportedAppProtocolRes is staged but paced, so the handover has not happened. Keep the
-            // packet for the engine that will own the protocol instead of failing it against the handshake
-            // engine; the response is due within RESPONSE_DELAY_AFTER_REQUEST_MS, so this defers by one poll.
+        } else if ((in_sap_phase() and visit_engine([](const auto& e) { return e.has_outgoing(); })) or
+                   visit_engine([](const auto& e) {
+                       if constexpr (std::is_same_v<std::decay_t<decltype(e)>, D20SeccEngine>) {
+                           return e.has_staged_dc_compatibility_response();
+                       }
+                       return false;
+                   })) {
+            // CPD is held while its compatibility response awaits the manager. SAP input stays held until the
+            // negotiated engine takes over; other staged responses retain the protocol's existing pacing.
         } else {
             const auto payload_type = packet.get_payload_type();
             const io::StreamInputView view{packet.get_payload_buffer(), packet.get_payload_length()};
@@ -576,6 +582,12 @@ TimePoint const& Session::poll() {
         }
     }
 
+    if (const auto* d20 = std::get_if<D20SeccEngine>(&engine)) {
+        if (const auto deadline = d20->get_dc_compatibility_deadline(); deadline.has_value()) {
+            next_session_event = std::min(next_session_event, *deadline);
+        }
+    }
+
     return next_session_event;
 }
 
@@ -650,6 +662,18 @@ void Session::send_response() {
     const auto response_type = outgoing->message_type;
     const auto response_size = setup_response_header(response_buffer, outgoing->payload_type, outgoing->payload_size);
     connection->write(response_buffer, response_size);
+    visit_engine([&response_type](auto& e) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(e)>, D20SeccEngine>) {
+            if (const auto* d20_type = std::get_if<message_20::Type>(&response_type)) {
+                e.on_response_sent(*d20_type);
+            }
+        }
+    });
+    if (const auto* d20_type = std::get_if<message_20::Type>(&response_type);
+        d20_type != nullptr and *d20_type == message_20::Type::DC_ChargeParameterDiscoveryRes and
+        packet.is_complete()) {
+        next_session_event = get_current_time_point();
+    }
     last_response_tx_time = get_current_time_point();
     last_response_type = response_type;
 

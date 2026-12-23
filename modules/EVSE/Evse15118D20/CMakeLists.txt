@@ -13,6 +13,7 @@ target_sources(${MODULE_NAME}
         charger/der_relay.cpp
         charger/der_relay_sae.cpp
         charger/der_setup.cpp
+        charger/dc_compatibility.cpp
         charger/evse_security_ssl_config.cpp
         charger/grid_event.cpp
         charger/network_device_watcher.cpp

@@ -233,6 +233,38 @@ void EvseManager::init() {
 
     if (hlc_enabled) {
         if (config.charge_mode == "DC") {
+            r_hlc[0]->subscribe_dc_compatibility_check([this](const types::iso15118::DcCompatibilityRequest& request) {
+                {
+                    std::scoped_lock lock(external_local_limits_mutex);
+                    dc_session_limits.begin_compatibility_request(request.request_id);
+                }
+                types::iso15118::DcCompatibilityResponse response;
+                response.request_id = request.request_id;
+                response.result.status = types::iso15118::DcCompatibilityStatus::Unavailable;
+
+                std::optional<types::power_supply_DC::Capabilities> capabilities;
+                {
+                    std::scoped_lock lock(powersupply_capabilities_mutex);
+                    capabilities = last_hlc_capabilities;
+                }
+
+                if (capabilities.has_value()) {
+                    const auto limits = module::get_dc_charge_limits(capabilities.value());
+                    if (limits.has_value()) {
+                        response.result = module::check_dc_charge_parameters(
+                            request.protocol, request.service, request.ev_limits, limits->first, limits->second);
+                    }
+                }
+                r_hlc[0]->call_dc_compatibility_check_response(response);
+            });
+
+            r_hlc[0]->subscribe_dc_compatibility_applied(
+                [this](const types::iso15118::DcCompatibilityApplied& applied) {
+                    std::scoped_lock lock(external_local_limits_mutex);
+                    dc_session_limits.set_hlc_adjusted_maximum_charge_power(
+                        applied.request_id, applied.maximum_limits.evse_maximum_power_limit);
+                });
+
             // subscribe to run time updates for real initial values (and changes e.g. due to de-rating)
             r_powersupply_DC[0]->subscribe_capabilities([this](const auto& caps) {
                 update_powersupply_capabilities(caps);
@@ -985,25 +1017,28 @@ void EvseManager::ready() {
             r_hlc[0]->subscribe_current_demand_finished([this] { powersupply_DC_off(); });
 
             r_hlc[0]->subscribe_dc_ev_maximum_limits([this](types::iso15118::DcEvMaximumLimits const& l) {
-                Everest::scoped_lock_timeout lock(ev_info_mutex,
-                                                  Everest::MutexDescription::EVSE_subscribe_dc_ev_maximum_limits);
-
-                if (dc_ev_maximum_limits_changed(ev_info, l)) {
-                    EVLOG_info << "Received EV maximum limits: " << l;
+                {
+                    Everest::scoped_lock_timeout lock(ev_info_mutex,
+                                                      Everest::MutexDescription::EVSE_subscribe_dc_ev_maximum_limits);
+                    if (dc_ev_maximum_limits_changed(ev_info, l)) {
+                        EVLOG_info << "Received EV maximum limits: " << l;
+                    }
+                    if (l.dc_ev_maximum_current_limit.has_value()) {
+                        ev_info.maximum_current_limit = l.dc_ev_maximum_current_limit;
+                    }
+                    if (l.dc_ev_maximum_power_limit.has_value()) {
+                        ev_info.maximum_power_limit = l.dc_ev_maximum_power_limit;
+                    }
+                    if (l.dc_ev_maximum_voltage_limit.has_value()) {
+                        ev_info.maximum_voltage_limit = l.dc_ev_maximum_voltage_limit;
+                    }
+                    p_evse->publish_ev_info(ev_info);
                 }
 
-                // Optional in CurrentDemandReq (ISO 15118-2 Table 55, DIN SPEC 70121): an omitted limit keeps the
-                // one negotiated in ChargeParameterDiscovery.
-                if (l.dc_ev_maximum_current_limit.has_value()) {
-                    ev_info.maximum_current_limit = l.dc_ev_maximum_current_limit;
+                if (l.dc_ev_maximum_power_limit.has_value() and l.dc_ev_maximum_power_limit.value() > 0.0) {
+                    std::scoped_lock limits_lock(external_local_limits_mutex);
+                    dc_session_limits.set_ev_maximum_charge_power(l.dc_ev_maximum_power_limit.value());
                 }
-                if (l.dc_ev_maximum_power_limit.has_value()) {
-                    ev_info.maximum_power_limit = l.dc_ev_maximum_power_limit;
-                }
-                if (l.dc_ev_maximum_voltage_limit.has_value()) {
-                    ev_info.maximum_voltage_limit = l.dc_ev_maximum_voltage_limit;
-                }
-                p_evse->publish_ev_info(ev_info);
 
                 // Update limits for over voltage monitoring
                 if (not r_over_voltage_monitor.empty()) {
@@ -1517,6 +1552,8 @@ void EvseManager::ready() {
             // Reset EV information on Session start and end
             ev_info = types::evse_manager::EVInfo();
             p_evse->publish_ev_info(ev_info);
+            std::scoped_lock lock(external_local_limits_mutex);
+            dc_session_limits.reset();
         }
 
         if (not hlc_enabled) {
@@ -1538,6 +1575,13 @@ void EvseManager::ready() {
         session_setup.central_contract_validation = central_contract_validation_allowed;
         session_setup.force_external_payment = false;
         update_hlc_session_setup(session_setup);
+    });
+
+    charger->signal_state.connect([this](Charger::EvseState state) {
+        if (state == Charger::EvseState::Idle) {
+            std::scoped_lock lock(external_local_limits_mutex);
+            dc_session_limits.reset();
+        }
     });
 
     charger->signal_session_started_event.connect(
@@ -2985,7 +3029,36 @@ types::energy::ExternalLimits EvseManager::get_local_energy_limits() {
         update_to_zero_discharge_limit(active_local_limits);
     }
 
+    apply_session_max_power_limit(active_local_limits);
+
     return active_local_limits;
+}
+
+void EvseManager::apply_session_max_power_limit(types::energy::ExternalLimits& limits) {
+    if (config.charge_mode != "DC") {
+        return;
+    }
+
+    const auto max_power_limit = dc_session_limits.maximum_charge_power();
+    if (not max_power_limit.has_value()) {
+        return;
+    }
+
+    if (limits.schedule_import.empty()) {
+        types::energy::ExternalLimits session_limits;
+        update_max_watt_limit(session_limits, max_power_limit.value(), std::nullopt);
+        limits.schedule_import = session_limits.schedule_import;
+        return;
+    }
+    for (auto& entry : limits.schedule_import) {
+        if (entry.limits_to_leaves.total_power_W.has_value()) {
+            auto& limit = entry.limits_to_leaves.total_power_W.value();
+            limit.value = std::min(limit.value, max_power_limit.value());
+            limit.source += "," + info.id + " /session_maximum_power_limit";
+        } else {
+            entry.limits_to_leaves.total_power_W = {max_power_limit.value(), info.id + " /session_maximum_power_limit"};
+        }
+    }
 }
 
 void EvseManager::fail_cable_check(const std::string& reason) {

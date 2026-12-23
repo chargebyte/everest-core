@@ -31,11 +31,12 @@ enum class TimeoutType : uint8_t {
     // Bounds how long a WeldingDetectionRes waits for values of the welding detection voltage source
     // received after its request.
     WELDING_VOLTAGE,
+    DC_COMPATIBILITY,
 };
 
-constexpr uint8_t TIMEOUT_TYPE_SIZE = 8;
+constexpr uint8_t TIMEOUT_TYPE_SIZE = 9;
 
-static_assert(TIMEOUT_TYPE_SIZE == to_underlying_value(TimeoutType::WELDING_VOLTAGE) + 1,
+static_assert(TIMEOUT_TYPE_SIZE == to_underlying_value(TimeoutType::DC_COMPATIBILITY) + 1,
               "TIMEOUT_TYPE_SIZE should be in sync with the TimeoutType enum definition");
 
 constexpr auto TIMEOUT_ONGOING = 1000 * 55;
@@ -60,6 +61,7 @@ constexpr auto TIMEOUT_CONTACTOR_OPEN = 1400;
 // FAILED_ContactorError ([V2G20-862]): within the 1,5 s V2G_SECC_Msg_Performance_Time (Table 215), 100 ms kept
 // for sending the response.
 constexpr uint32_t TIMEOUT_AC_CONTACTOR_CLOSE = 1400;
+constexpr uint32_t TIMEOUT_DC_COMPATIBILITY = 1000;
 
 class Timeouts {
 public:
@@ -72,6 +74,10 @@ public:
     void stop_timeout(TimeoutType type);
     void reset_timeout(TimeoutType type);
     std::vector<TimeoutType> check() const;
+    std::optional<TimePoint> get_timeout_point(TimeoutType type) const;
+    TimePoint current_time() const {
+        return now();
+    }
 
 private:
     Clock now;

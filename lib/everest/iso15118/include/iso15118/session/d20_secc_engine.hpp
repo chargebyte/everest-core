@@ -34,6 +34,9 @@ public:
     bool on_packet(v2gtp::PayloadType, const io::StreamInputView&);
     void on_control_event(const d20::ControlEvent&);
     void on_timeout(d20::TimeoutType);
+    void on_response_sent(message_20::Type);
+    bool has_staged_dc_compatibility_response() const;
+    std::optional<TimePoint> get_dc_compatibility_deadline() const;
 
     bool has_outgoing() const;
     V2gMessageType peek_response_type() const {

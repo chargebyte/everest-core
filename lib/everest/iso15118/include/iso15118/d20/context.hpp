@@ -148,6 +148,14 @@ public:
         timeouts.reset_timeout(type);
     }
 
+    TimePoint current_time() const {
+        return timeouts.current_time();
+    }
+
+    std::optional<TimePoint> get_timeout_point(TimeoutType type) const {
+        return timeouts.get_timeout_point(type);
+    }
+
     d20::TimeoutType const* get_active_timeout() {
         if (not current_timeout.has_value()) {
             return nullptr;
@@ -192,6 +200,13 @@ public:
     // Survives the state change from DC_ChargeLoop into DC_WeldingDetection, whose first response would
     // otherwise report 0 V until the next update.
     std::optional<PresentVoltageCurrent> cache_present_values;
+    std::optional<d20::DcTransferLimits> dc_limits_after_charge_param_bounds;
+    struct DcCompatibilityApplied {
+        std::string request_id;
+        d20::DcTransferLimits limits;
+        message_20::datatypes::ResponseCode response_code;
+    };
+    std::optional<DcCompatibilityApplied> dc_compatibility_applied_after_write;
 
 private:
     const std::optional<ControlEvent>& current_control_event;

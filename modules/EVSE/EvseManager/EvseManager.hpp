@@ -53,6 +53,7 @@
 #include "VarContainer.hpp"
 #include "bsp_capabilities_store.hpp"
 #include "cable_check/PowerSupplyMeasurementWaiter.hpp"
+#include "dc_setpoint.hpp"
 #include "latest_value_forwarder.hpp"
 #include "over_voltage/OverVoltageMonitor.hpp"
 #include "scoped_lock_timeout.hpp"
@@ -371,6 +372,8 @@ protected:
     // ev@4714b2ab-a24f-4b95-ab81-36439e1478de:v1
 
 private:
+    // Called with external_local_limits_mutex held.
+    void apply_session_max_power_limit(types::energy::ExternalLimits& limits);
     friend class LdEverest;
     void init();
     void ready();
@@ -403,6 +406,7 @@ private:
     LatestValueForwarder<types::connector_lock::LockState> connector_lock_state;
 
     types::energy::ExternalLimits external_local_energy_limits;
+    DcSessionLimits dc_session_limits;
     const float EVSE_ABSOLUTE_MAX_CURRENT = 80.0;
     bool slac_enabled{false};
 

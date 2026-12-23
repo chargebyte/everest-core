@@ -56,6 +56,30 @@ callers can pass it as the final constructor argument, after
 `skip_app_protocol_negotiation`; omitting it keeps the default. This option does
 not add an EVerest module configuration key.
 
+DC compatibility check
+-----------------------
+
+For ISO 15118-20 DC ChargeParameterDiscovery, the library validates the session,
+then emits `Callbacks::dc_compatibility_check` with a unique request ID, selected
+service, protocol and EV limits. The application returns a correlated
+`d20::DcCompatibilityResponse` through the session control-event queue. The library
+holds the original request for up to 1000 ms, sends no `Ongoing` response, and then
+builds the final response from the returned limits. An incompatible result maps to
+`FAILED_WrongChargeParameter`; an unavailable result, malformed limits or timeout
+maps to `FAILED` and stops the session. ISO 15118-20 Table 215 allows 1.5 s for this
+response; the internal wait leaves time to encode and send it within that budget.
+
+Only accepted limits are latched for the session after the CPD response is successfully
+written to the transport. `Callbacks::dc_evse_adjusted_limits` reports those limits,
+and `Callbacks::dc_compatibility_check_applied` reports the same bounds with their
+correlation request ID. The current runtime limits are bounded by the accepted maxima
+when CPD completes. Runtime minima
+are capped at the effective maximum, using discharge magnitude for BPT. Subsequent
+runtime updates may change the allocation within the same accepted maxima. Discharge
+limits and the power ramp limit in the CPD response come from the request capability
+snapshot; runtime discharge limits remain bounded, and the runtime power ramp limit is
+retained.
+
 ISO 15118 Support
 -----------------
 

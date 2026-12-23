@@ -7,9 +7,11 @@
 #include <memory>
 #include <utility>
 
+#include <iso15118/d20/limits.hpp>
 #include <iso15118/d20/state/session_setup.hpp>
 
 #include <iso15118/detail/d20/config_validation.hpp>
+#include <iso15118/detail/d20/context_helper.hpp>
 #include <iso15118/detail/helper.hpp>
 #include <iso15118/detail/received_message_type.hpp>
 #include <iso15118/message/variant.hpp>
@@ -74,8 +76,25 @@ bool D20SeccEngine::on_packet(v2gtp::PayloadType payload_type, const io::StreamI
 void D20SeccEngine::on_control_event(const d20::ControlEvent& event) {
     active_control_event = event;
 
+    const auto fail_staged_compatibility = [this]() {
+        if (not ctx.dc_compatibility_applied_after_write.has_value()) {
+            return;
+        }
+        if (auto response = ctx.get_response<message_20::DC_ChargeParameterDiscoveryResponse>()) {
+            d20::set_response_code(*response, message_20::datatypes::ResponseCode::FAILED);
+            ctx.respond(*response);
+        }
+        ctx.dc_compatibility_applied_after_write.reset();
+        ctx.session_stopped = true;
+        ctx.session_stop_res_pending = session::feedback::SessionStopAction::FailedTermination;
+    };
+
     if (const auto control_data = ctx.get_control_event<d20::DcTransferLimits>()) {
-        ctx.session_config.dc_limits = *control_data;
+        auto updated_limits = *control_data;
+        if (ctx.dc_limits_after_charge_param_bounds.has_value()) {
+            d20::apply_dc_limits_bounds(*ctx.dc_limits_after_charge_param_bounds, updated_limits);
+        }
+        ctx.session_config.dc_limits = updated_limits;
     } else if (const auto control_data = ctx.get_control_event<d20::UpdatePowersupplyLimits>()) {
         // They feed the DC_ChargeParameterDiscoveryRes offer, which a renegotiation re-sends mid-session.
         ctx.session_config.powersupply_limits = control_data->limits;
@@ -97,16 +116,42 @@ void D20SeccEngine::on_control_event(const d20::ControlEvent& event) {
         ctx.cache_present_values.emplace(*control_data);
         ctx.welding_detection.observe(*control_data);
     } else if (const auto control_data = ctx.get_control_event<d20::EvseError>()) {
-        // The DC status-code stamp is a -20-specific follow-up, but an emergency shutdown must still abort.
         if (control_data->code == d20::EvseErrorCode::EmergencyShutdown) {
             logf_error("EVSE emergency shutdown reported; aborting the ISO 15118-20 session");
             ctx.session_stopped = true;
+            fail_staged_compatibility();
         }
     }
     // These events can arrive before the state that consumes them, so they are stored temporarily.
 
     [[maybe_unused]] const auto res = fsm.feed(d20::Event::CONTROL_MESSAGE);
     active_control_event.reset();
+}
+
+void D20SeccEngine::on_response_sent(message_20::Type response_type) {
+    if (response_type != message_20::Type::DC_ChargeParameterDiscoveryRes or
+        not ctx.dc_compatibility_applied_after_write.has_value()) {
+        return;
+    }
+    auto applied = std::move(ctx.dc_compatibility_applied_after_write.value());
+    ctx.dc_compatibility_applied_after_write.reset();
+    auto runtime_limits = ctx.session_config.dc_limits;
+    d20::apply_dc_limits_bounds(applied.limits, runtime_limits);
+    ctx.session_config.dc_limits = runtime_limits;
+    ctx.dc_limits_after_charge_param_bounds = applied.limits;
+    ctx.session.cpd_max_charge_power =
+        d20::MaxChargePower{applied.limits.charge_limits.power.max, std::nullopt, std::nullopt};
+    ctx.feedback.dc_evse_adjusted_limits(applied.limits);
+    ctx.feedback.dc_compatibility_check_applied({applied.request_id, applied.limits});
+}
+
+bool D20SeccEngine::has_staged_dc_compatibility_response() const {
+    return message_exchange.has_response() and
+           message_exchange.peek_response_type() == message_20::Type::DC_ChargeParameterDiscoveryRes;
+}
+
+std::optional<TimePoint> D20SeccEngine::get_dc_compatibility_deadline() const {
+    return ctx.get_timeout_point(d20::TimeoutType::DC_COMPATIBILITY);
 }
 
 void D20SeccEngine::on_timeout(d20::TimeoutType timeout) {

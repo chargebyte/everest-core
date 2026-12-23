@@ -4,12 +4,14 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include "dc_compatibility.hpp"
 #include "der_setup.hpp"
 #include "evse_security_ssl_config.hpp"
 #include "grid_event.hpp"
 #include "utils.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <string>
@@ -949,6 +951,19 @@ iso15118::session::feedback::Callbacks ISO15118_chargerImpl::create_callbacks() 
 
     feedback::Callbacks callbacks;
 
+    callbacks.dc_compatibility_check = [this](const feedback::DcCompatibilityRequest& request) {
+        if (const auto out = to_everest_request(request))
+            publish_dc_compatibility_check(out.value());
+    };
+
+    callbacks.dc_evse_adjusted_limits = [this](const iso15118::d20::DcTransferLimits& limits) {
+        publish_dc_evse_adjusted_maximum_limits(to_everest_adjusted_limits(limits));
+    };
+
+    callbacks.dc_compatibility_check_applied = [this](const feedback::DcCompatibilityApplied& applied) {
+        publish_dc_compatibility_applied(to_everest_applied(applied));
+    };
+
     callbacks.dc_pre_charge_target_voltage = [this](float target_voltage) {
         publish_dc_ev_target_voltage_current({target_voltage, 0, false});
     };
@@ -1824,6 +1839,15 @@ void ISO15118_chargerImpl::handle_authorization_response(
     if (controller) {
         controller->send_control_event(iso15118::d20::AuthorizationResponse{
             authorized, to_iso15118_certificate_status(certificate_status), token_unknown});
+    }
+}
+
+void ISO15118_chargerImpl::handle_dc_compatibility_check_response(types::iso15118::DcCompatibilityResponse& response) {
+    const auto event = to_control_event(response);
+
+    std::scoped_lock lock(GEL);
+    if (controller) {
+        controller->send_control_event(event);
     }
 }
 

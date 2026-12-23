@@ -5,6 +5,7 @@
 #include <cbv2g/din/din_msgDefDecoder.h>
 #include <cbv2g/iso_2/iso2_msgDefDecoder.h>
 #include <chrono>
+#include <cmath>
 #include <iso15118/detail/message_2/decode_response.hpp>
 #include <iso15118/detail/message_din/decode_response.hpp>
 #include <memory>
@@ -20,8 +21,12 @@
 
 #include <iso15118/message/authorization.hpp>
 #include <iso15118/message/authorization_setup.hpp>
+#include <iso15118/message/dc_charge_parameter_discovery.hpp>
 #include <iso15118/message/decode.hpp>
+#include <iso15118/message/schedule_exchange.hpp>
+#include <iso15118/message/service_detail.hpp>
 #include <iso15118/message/service_discovery.hpp>
+#include <iso15118/message/service_selection.hpp>
 #include <iso15118/message/session_setup.hpp>
 #include <iso15118/message/session_stop.hpp>
 #include <iso15118/message/variant.hpp>
@@ -155,6 +160,105 @@ void queue_authorization(MockConnection& conn, const dt::SessionId& session_id) 
     req.authorization_mode = dt::EIM_ASReqAuthorizationMode{};
     queue_request(conn, req);
 }
+
+struct AsyncDcCompatibilitySession : SessionFixture {
+    std::unique_ptr<iso15118::Session> session;
+    dt::SessionId session_id{};
+    std::optional<iso15118::session::feedback::DcCompatibilityRequest> compatibility_request;
+    std::optional<iso15118::session::feedback::DcCompatibilityApplied> compatibility_applied;
+    std::optional<iso15118::d20::DcTransferLimits> schedule_runtime_limits;
+    iso15118::d20::DcTransferLimits runtime_limits;
+    bool compatibility_applied_after_write{false};
+    iso15118::TimePoint pending_wake{};
+    iso15118::TimePoint pending_started{};
+
+    AsyncDcCompatibilitySession() {
+        callbacks.dc_compatibility_check = [this](const auto& request) { compatibility_request = request; };
+        callbacks.dc_compatibility_check_applied = [this](const auto& applied) {
+            compatibility_applied = applied;
+            compatibility_applied_after_write = not conn->written.empty();
+        };
+        callbacks.notify_ev_charging_needs = [this](const auto&, const auto&, const auto&, const auto&,
+                                                    const auto& evse_limits, const auto&, const auto&, const auto&) {
+            if (const auto* dc_limits = std::get_if<iso15118::d20::DcTransferLimits>(&evse_limits)) {
+                schedule_runtime_limits = *dc_limits;
+            }
+        };
+        iso15118::session::EvseSetupConfig setup;
+        setup.evse_id = "EVSE";
+        setup.supported_energy_services = {dt::ServiceCategory::DC};
+        setup.authorization_services = {dt::Authorization::EIM};
+        setup.control_mobility_modes = {{dt::ControlMode::Scheduled, dt::MobilityNeedsMode::ProvidedByEvcc}};
+        setup.powersupply_limits.charge_limits.current = {{200, 0}, {0, 0}};
+        setup.powersupply_limits.charge_limits.power = {{50, 3}, {0, 0}};
+        setup.powersupply_limits.voltage = {{800, 0}, {0, 0}};
+        setup.powersupply_limits.power_ramp_limit = iso15118::message_20::datatypes::from_float(7000.0f);
+        setup.dc_limits = setup.powersupply_limits;
+        setup.dc_limits.charge_limits.power.max = {10, 3};
+        runtime_limits = setup.dc_limits;
+        session = make_session(iso15118::session::SessionConfig{setup}, true, true);
+        session_id = start_session(*session, *conn);
+
+        queue_authorization(*conn, session_id);
+        session->poll();
+        REQUIRE(response_from_wire<iso15118::message_20::AuthorizationResponse>(*conn).evse_processing ==
+                dt::Processing::Ongoing);
+
+        session->push_control_event(iso15118::d20::AuthorizationResponse{true});
+        now += 100ms;
+        queue_authorization(*conn, session_id);
+        session->poll();
+        const auto authorization_response = response_from_wire<iso15118::message_20::AuthorizationResponse>(*conn);
+        REQUIRE(authorization_response.response_code == dt::ResponseCode::OK);
+        REQUIRE(authorization_response.evse_processing == dt::Processing::Finished);
+
+        now += 100ms;
+        iso15118::message_20::ServiceDiscoveryRequest discovery{};
+        discovery.header.session_id = session_id;
+        queue_request(*conn, discovery);
+        session->poll();
+        const auto discovery_response = response_from_wire<iso15118::message_20::ServiceDiscoveryResponse>(*conn);
+        REQUIRE(discovery_response.response_code == dt::ResponseCode::OK);
+        const auto dc_service =
+            std::find_if(discovery_response.energy_transfer_service_list.begin(),
+                         discovery_response.energy_transfer_service_list.end(),
+                         [](const auto& service) { return service.service_id == dt::ServiceCategory::DC; });
+        REQUIRE(dc_service != discovery_response.energy_transfer_service_list.end());
+
+        now += 100ms;
+        iso15118::message_20::ServiceDetailRequest detail{};
+        detail.header.session_id = session_id;
+        detail.service = iso15118::message_20::to_underlying_value(dc_service->service_id);
+        queue_request(*conn, detail);
+        session->poll();
+        const auto detail_response = response_from_wire<iso15118::message_20::ServiceDetailResponse>(*conn);
+        REQUIRE(detail_response.response_code == dt::ResponseCode::OK);
+        REQUIRE_FALSE(detail_response.service_parameter_list.empty());
+
+        now += 100ms;
+        iso15118::message_20::ServiceSelectionRequest selection{};
+        selection.header.session_id = session_id;
+        selection.selected_energy_transfer_service = {dc_service->service_id,
+                                                      detail_response.service_parameter_list.front().id};
+        queue_request(*conn, selection);
+        session->poll();
+        REQUIRE(response_from_wire<iso15118::message_20::ServiceSelectionResponse>(*conn).response_code ==
+                dt::ResponseCode::OK);
+
+        now += 100ms;
+        iso15118::message_20::DC_ChargeParameterDiscoveryRequest cpd{};
+        cpd.header.session_id = session_id;
+        auto& mode = cpd.transfer_mode.emplace<dt::DC_CPDReqEnergyTransferMode>();
+        mode.max_charge_current = {125, 0};
+        mode.max_charge_power = {50, 3};
+        mode.max_voltage = {400, 0};
+        queue_request(*conn, cpd, iso15118::v2gtp::PayloadType::Part20DC);
+        pending_started = now;
+        pending_wake = session->poll();
+        REQUIRE(conn->written.empty());
+        REQUIRE(compatibility_request.has_value());
+    }
+};
 
 struct Iso2Messages {
     static constexpr auto protocol = iso15118::ProtocolId::ISO15118_2;
@@ -828,4 +932,124 @@ TEST_CASE_METHOD(SessionFixture, "An ISO 15118-20 session that ends without paus
     session->poll();
     REQUIRE(session->is_finished());
     REQUIRE_FALSE(pause_ctx.has_value());
+}
+
+TEST_CASE_METHOD(SessionFixture, "ISO 15118-20 compatibility timeout flushes FAILED without another EV packet") {
+    AsyncDcCompatibilitySession active;
+    REQUIRE(active.compatibility_request.has_value());
+
+    now += std::chrono::milliseconds(iso15118::d20::TIMEOUT_DC_COMPATIBILITY);
+    active.session->poll();
+    REQUIRE(active.pending_wake ==
+            active.pending_started + std::chrono::milliseconds(iso15118::d20::TIMEOUT_DC_COMPATIBILITY));
+
+    const auto response = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(
+        *active.conn, iso15118::v2gtp::PayloadType::Part20DC);
+    REQUIRE(response.response_code == dt::ResponseCode::FAILED);
+    REQUIRE(active.conn->all_queued_data_read());
+    REQUIRE_FALSE(active.compatibility_applied.has_value());
+}
+
+TEST_CASE_METHOD(SessionFixture, "ISO 15118-20 sends staged compatibility CPD before a pipelined EV request") {
+    AsyncDcCompatibilitySession active;
+    REQUIRE(active.compatibility_request.has_value());
+
+    iso15118::d20::DcCompatibilityLimits accepted;
+    accepted.maximum_current = std::nextafter(125.0, 0.0);
+    accepted.maximum_power = 50000.0;
+    accepted.maximum_voltage = 450.0;
+    active.session->push_control_event(iso15118::d20::DcCompatibilityResponse{
+        active.compatibility_request->request_id, iso15118::d20::DcCompatibilityStatus::Accepted, accepted});
+
+    iso15118::message_20::DC_ChargeParameterDiscoveryRequest pipelined{};
+    pipelined.header.session_id = active.session_id;
+    pipelined.transfer_mode.emplace<dt::DC_CPDReqEnergyTransferMode>();
+    queue_request(*active.conn, pipelined, iso15118::v2gtp::PayloadType::Part20DC);
+    const auto wake = active.session->poll();
+
+    const auto accepted_response = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(
+        *active.conn, iso15118::v2gtp::PayloadType::Part20DC);
+    REQUIRE(accepted_response.response_code == dt::ResponseCode::OK);
+    const auto encoded_current =
+        std::get<dt::DC_CPDResEnergyTransferMode>(accepted_response.transfer_mode).max_charge_current;
+    REQUIRE(static_cast<double>(encoded_current.value) * std::pow(10.0, encoded_current.exponent) <=
+            accepted.maximum_current);
+    REQUIRE(active.compatibility_applied.has_value());
+    REQUIRE(active.compatibility_applied->request_id == active.compatibility_request->request_id);
+    REQUIRE(active.compatibility_applied_after_write);
+    REQUIRE(wake == now);
+
+    active.conn->written.clear();
+    active.session->poll();
+    const auto sequence_error = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(
+        *active.conn, iso15118::v2gtp::PayloadType::Part20DC);
+    REQUIRE(sequence_error.response_code == dt::ResponseCode::FAILED_SequenceError);
+}
+
+TEST_CASE_METHOD(SessionFixture,
+                 "ISO 15118-20 emergency shutdown invalidates accepted compatibility in either queue order") {
+    for (const bool accepted_first : {false, true}) {
+        AsyncDcCompatibilitySession active;
+        iso15118::d20::DcCompatibilityLimits limits;
+        limits.maximum_current = 125.0;
+        limits.maximum_power = 50000.0;
+        limits.maximum_voltage = 450.0;
+        const iso15118::d20::DcCompatibilityResponse accepted{active.compatibility_request->request_id,
+                                                              iso15118::d20::DcCompatibilityStatus::Accepted, limits};
+        const iso15118::d20::EvseError emergency{iso15118::d20::EvseErrorCode::EmergencyShutdown};
+        if (accepted_first) {
+            active.session->push_control_event(accepted);
+            active.session->push_control_event(emergency);
+        } else {
+            active.session->push_control_event(emergency);
+            active.session->push_control_event(accepted);
+        }
+
+        active.session->poll();
+        const auto response = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(
+            *active.conn, iso15118::v2gtp::PayloadType::Part20DC);
+        REQUIRE(response.response_code == dt::ResponseCode::FAILED);
+        REQUIRE_FALSE(active.compatibility_applied.has_value());
+    }
+}
+
+TEST_CASE_METHOD(SessionFixture, "ISO 15118-20 ScheduleExchange uses written CPD bounds after runtime derating") {
+    AsyncDcCompatibilitySession active;
+    auto runtime_update = active.runtime_limits;
+    runtime_update.charge_limits.power.max = {20, 3};
+    runtime_update.power_ramp_limit = iso15118::message_20::datatypes::from_float(3000.0f);
+    active.session->push_control_event(runtime_update);
+    iso15118::d20::DcCompatibilityLimits limits;
+    limits.maximum_current = 125.0;
+    limits.maximum_power = 50000.0;
+    limits.maximum_voltage = 450.0;
+    active.session->push_control_event(iso15118::d20::DcCompatibilityResponse{
+        active.compatibility_request->request_id, iso15118::d20::DcCompatibilityStatus::Accepted, limits});
+    active.session->poll();
+
+    const auto cpd = response_from_wire<iso15118::message_20::DC_ChargeParameterDiscoveryResponse>(
+        *active.conn, iso15118::v2gtp::PayloadType::Part20DC);
+    REQUIRE(cpd.response_code == dt::ResponseCode::OK);
+    REQUIRE(dt::from_RationalNumber(std::get<dt::DC_CPDResEnergyTransferMode>(cpd.transfer_mode).max_charge_power) ==
+            50000.0f);
+    REQUIRE(dt::from_RationalNumber(
+                std::get<dt::DC_CPDResEnergyTransferMode>(cpd.transfer_mode).power_ramp_limit.value()) == 7000.0f);
+    REQUIRE(active.compatibility_applied.has_value());
+
+    iso15118::message_20::ScheduleExchangeRequest request{};
+    request.header.session_id = active.session_id;
+    request.header.timestamp = 1691411798;
+    request.max_supporting_points = 12;
+    request.control_mode.emplace<dt::Scheduled_SEReqControlMode>();
+    queue_request(*active.conn, request);
+    active.session->poll();
+
+    const auto response = response_from_wire<iso15118::message_20::ScheduleExchangeResponse>(*active.conn);
+    REQUIRE(response.response_code == dt::ResponseCode::OK);
+    const auto& schedules = std::get<dt::Scheduled_SEResControlMode>(response.control_mode).schedule_tuple;
+    const auto& entry = schedules.front().charging_schedule.power_schedule.entries.front();
+    REQUIRE(dt::from_RationalNumber(entry.power) == 50000.0f);
+    REQUIRE(active.schedule_runtime_limits.has_value());
+    REQUIRE(dt::from_RationalNumber(active.schedule_runtime_limits->charge_limits.power.max) == 20000.0f);
+    REQUIRE(dt::from_RationalNumber(active.schedule_runtime_limits->power_ramp_limit.value()) == 3000.0f);
 }
